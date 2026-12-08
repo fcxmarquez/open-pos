@@ -23,6 +23,8 @@ export const getSessionHealthTool = tool(
         .min(1)
         .max(20)
         .default(5)
+        // See get_top_products: keeps the field optional for the model under zod 4.
+        .optional()
         .describe("Number of recent closed sessions to return (1–20, default 5)"),
     }),
   }
