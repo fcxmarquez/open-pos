@@ -75,6 +75,10 @@ export const getTopProductsTool = tool(
         .min(1)
         .max(50)
         .default(10)
+        // zod 4 marks a bare .default() field as required in the JSON schema sent
+        // to the model; .optional() keeps it optional while omitted input still
+        // parses to the default.
+        .optional()
         .describe("Maximum number of products to return (1–50, default 10)"),
       category: z.string().optional().describe("Filter by product category (optional)"),
     }),
