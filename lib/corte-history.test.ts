@@ -2,19 +2,34 @@ import { describe, expect, test } from "bun:test";
 import {
   buildCorteHistoryData,
   getCorteHistoryWindow,
+  getVisibleCorteHistoryRanges,
   isCorteHistoryRange,
   isCorteHistoryView,
   normalizeCorteHistoryOffset,
+  resolveCorteHistoryRange,
 } from "./corte-history";
 
 describe("corte history input guards", () => {
   test("accepts only configured ranges", () => {
     expect(isCorteHistoryRange("1S")).toBe(true);
+    expect(isCorteHistoryRange("15D")).toBe(true);
     expect(isCorteHistoryRange("1M")).toBe(true);
     expect(isCorteHistoryRange("6M")).toBe(true);
     expect(isCorteHistoryRange("1A")).toBe(true);
     expect(isCorteHistoryRange("30D")).toBe(false);
     expect(isCorteHistoryRange(undefined)).toBe(false);
+  });
+
+  test("returns visible ranges based on whether quincena mode is active", () => {
+    expect(getVisibleCorteHistoryRanges(false)).toEqual(["1S", "1M", "6M", "1A"]);
+    expect(getVisibleCorteHistoryRanges(true)).toEqual(["1S", "15D", "1M", "6M", "1A"]);
+  });
+
+  test("falls back from 15D to 1M when quincena mode is not active", () => {
+    expect(resolveCorteHistoryRange("15D", false)).toBe("1M");
+    expect(resolveCorteHistoryRange("15D", true)).toBe("15D");
+    expect(resolveCorteHistoryRange("1S", false)).toBe("1S");
+    expect(resolveCorteHistoryRange("6M", false)).toBe("6M");
   });
 
   test("accepts only configured chart views", () => {
@@ -61,6 +76,74 @@ describe("getCorteHistoryWindow", () => {
     expect(getCorteHistoryWindow("1S", 0, "2026-07-06")).toMatchObject({
       endDate: "2026-07-12",
       startDate: "2026-07-06",
+    });
+  });
+
+  test("builds current and previous quincenas one half-month at a time", () => {
+    expect(getCorteHistoryWindow("15D", 0, "2026-11-20", "es")).toEqual({
+      endDate: "2026-11-30",
+      granularity: "day",
+      label: "16–30 nov 2026",
+      offset: 0,
+      range: "15D",
+      startDate: "2026-11-16",
+    });
+
+    expect(getCorteHistoryWindow("15D", 1, "2026-11-20", "es")).toEqual({
+      endDate: "2026-11-15",
+      granularity: "day",
+      label: "1–15 nov 2026",
+      offset: 1,
+      range: "15D",
+      startDate: "2026-11-01",
+    });
+
+    expect(getCorteHistoryWindow("15D", 2, "2026-11-20", "es")).toEqual({
+      endDate: "2026-10-31",
+      granularity: "day",
+      label: "16–31 oct 2026",
+      offset: 2,
+      range: "15D",
+      startDate: "2026-10-16",
+    });
+
+    expect(getCorteHistoryWindow("15D", 0, "2026-11-20", "en")).toEqual({
+      endDate: "2026-11-30",
+      granularity: "day",
+      label: "16–30 Nov 2026",
+      offset: 0,
+      range: "15D",
+      startDate: "2026-11-16",
+    });
+  });
+
+  test("handles quincena day 15/16 boundary, year boundary, and leap/non-leap February", () => {
+    expect(getCorteHistoryWindow("15D", 0, "2026-11-15")).toMatchObject({
+      endDate: "2026-11-15",
+      startDate: "2026-11-01",
+    });
+
+    expect(getCorteHistoryWindow("15D", 0, "2026-11-16")).toMatchObject({
+      endDate: "2026-11-30",
+      startDate: "2026-11-16",
+    });
+
+    expect(getCorteHistoryWindow("15D", 1, "2026-01-07")).toMatchObject({
+      endDate: "2025-12-31",
+      label: "16–31 dic 2025",
+      startDate: "2025-12-16",
+    });
+
+    expect(getCorteHistoryWindow("15D", 1, "2026-03-05")).toMatchObject({
+      endDate: "2026-02-28",
+      label: "16–28 feb 2026",
+      startDate: "2026-02-16",
+    });
+
+    expect(getCorteHistoryWindow("15D", 1, "2024-03-01")).toMatchObject({
+      endDate: "2024-02-29",
+      label: "16–29 feb 2024",
+      startDate: "2024-02-16",
     });
   });
 
@@ -131,6 +214,46 @@ describe("getCorteHistoryWindow", () => {
 });
 
 describe("buildCorteHistoryData", () => {
+  test("builds daily buckets for 15D across 28-, 29-, 30-, and 31-day second quincenas", () => {
+    const feb28 = buildCorteHistoryData(
+      getCorteHistoryWindow("15D", 1, "2026-03-05"),
+      []
+    );
+    const feb29 = buildCorteHistoryData(
+      getCorteHistoryWindow("15D", 1, "2024-03-01"),
+      []
+    );
+    const nov30 = buildCorteHistoryData(getCorteHistoryWindow("15D", 0, "2026-11-20"), [
+      { bucket: "2026-11-16", closedSessions: 1, revenue: 500, source: "live" },
+      { bucket: "2026-11-20", closedSessions: 2, revenue: 850.5, source: "live" },
+    ]);
+    const oct31 = buildCorteHistoryData(
+      getCorteHistoryWindow("15D", 2, "2026-11-20"),
+      []
+    );
+
+    expect(feb28.buckets).toHaveLength(13);
+    expect(feb29.buckets).toHaveLength(14);
+    expect(nov30.buckets).toHaveLength(15);
+    expect(oct31.buckets).toHaveLength(16);
+
+    expect(nov30.buckets[0]).toMatchObject({
+      closedSessions: 1,
+      hasData: true,
+      key: "2026-11-16",
+      label: "16",
+      revenue: 500,
+      tooltipLabel: "16 nov 2026",
+    });
+    expect(nov30.buckets[14]).toMatchObject({
+      hasData: false,
+      key: "2026-11-30",
+      label: "30",
+      revenue: 0,
+    });
+    expect(nov30.closedSessionsCount).toBe(3);
+    expect(nov30.totalRevenue).toBe(1350.5);
+  });
   test("keeps every day in a weekly period and fills missing days with zero revenue", () => {
     const window = getCorteHistoryWindow("1S", 0, "2026-07-04");
     const result = buildCorteHistoryData(window, [

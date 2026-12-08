@@ -82,6 +82,16 @@ function registerAdminCorteHistoryTests() {
         range: "1S",
       });
     });
+
+    test("accepts and forwards the 15D quincena range", async () => {
+      await getAdminCorteHistoryData({ offset: 2, range: "15D" });
+
+      expect(queryCorteHistoryDataMock).toHaveBeenCalledTimes(1);
+      expect(queryCorteHistoryDataMock).toHaveBeenCalledWith({
+        offset: 2,
+        range: "15D",
+      });
+    });
   });
 }
 
@@ -107,6 +117,6 @@ if (process.env[ISOLATED_TEST_ENV] === "1") {
       throw new Error(`Isolated action tests failed:\n${output}`);
     }
 
-    expect(output).toMatch(/\b4 pass\b/);
+    expect(output).toMatch(/\b5 pass\b/);
   });
 }

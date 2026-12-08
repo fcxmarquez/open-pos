@@ -44,6 +44,15 @@ describe("corte history panel preferences", () => {
     });
   });
 
+  test("persists the 15D quincena range", () => {
+    writeCorteHistoryPanelPreferences({ view: "bar", range: "15D" });
+
+    expect(readCorteHistoryPanelPreferences()).toEqual({
+      view: "bar",
+      range: "15D",
+    });
+  });
+
   test("ignores invalid stored values", () => {
     storage.set(
       CORTE_HISTORY_PANEL_PREFERENCES_KEY,
