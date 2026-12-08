@@ -18,24 +18,29 @@ const config: StorybookConfig = {
   ],
   viteFinal: async (config) => {
     config.resolve ??= {};
+    // Exact-match regexes: a string alias is a prefix match in Vite, so "@/db"
+    // would also rewrite "@/db/schema" to "mocks/db.ts/schema".
     const mockAliases = (
       [
+        ["@/app/actions/admin-corte-history", "admin-corte-history"],
         ["@/app/actions/admin-dashboard", "admin-dashboard"],
         ["@/app/actions/session-queries", "session-queries"],
         ["@/app/actions/sessions", "sessions"],
         ["@/db", "db"],
       ] as [string, string][]
-    ).map(([find, mockFile]) => ({
-      find,
+    ).map(([specifier, mockFile]) => ({
+      find: new RegExp(`^${specifier.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}$`),
       replacement: path.resolve(__dirname, `./mocks/${mockFile}.ts`),
     }));
+    // Regex keys need the array form, so convert an object alias map if present.
     const existing = config.resolve.alias;
-    config.resolve.alias = Array.isArray(existing)
-      ? [...mockAliases, ...existing]
-      : {
-          ...Object.fromEntries(mockAliases.map((a) => [a.find, a.replacement])),
-          ...(existing ?? {}),
-        };
+    const existingAliases = Array.isArray(existing)
+      ? existing
+      : Object.entries(existing ?? {}).map(([find, replacement]) => ({
+          find,
+          replacement,
+        }));
+    config.resolve.alias = [...mockAliases, ...existingAliases];
     return config;
   },
 };
