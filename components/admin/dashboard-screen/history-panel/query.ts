@@ -10,12 +10,15 @@ export function adminCorteHistoryQueryOptions({
   locale,
   offset,
   range,
+  live = true,
 }: {
   locale: Locale;
   offset: number;
   range: CorteHistoryRange;
+  /** Only the range on screen should poll; prefetch-only queries pass `false`. */
+  live?: boolean;
 }) {
-  const isCurrentPeriod = (range === "1S" || range === "15D") && offset === 0;
+  const isCurrentPeriod = live && (range === "1S" || range === "15D") && offset === 0;
 
   return queryOptions({
     queryKey: adminCorteHistoryQueryKey(locale, range, offset),
@@ -32,6 +35,8 @@ export function initialAdminCorteHistoryQueries(
   ranges: readonly CorteHistoryRange[] = MONTH_CORTE_HISTORY_RANGES
 ) {
   return ranges.flatMap((range) =>
-    [0, 1].map((offset) => adminCorteHistoryQueryOptions({ locale, offset, range }))
+    [0, 1].map((offset) =>
+      adminCorteHistoryQueryOptions({ live: false, locale, offset, range })
+    )
   );
 }

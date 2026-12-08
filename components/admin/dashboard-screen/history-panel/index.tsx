@@ -105,6 +105,8 @@ export function HistoryPanel({
   const [historyRange, setHistoryRange] = useState<CorteHistoryRange>("1S");
   const [rangeOffset, setRangeOffset] = useState(0);
   const [historyTransition, setHistoryTransition] = useState<HistoryTransition>(null);
+  // True while 15D is hidden by Mes mode but is still the admin's chosen range.
+  const [restoreQuincenaRange, setRestoreQuincenaRange] = useState(false);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const showQuincenaRange = salesPeriod === "quincena";
@@ -123,19 +125,35 @@ export function HistoryPanel({
     setHistoryRange(storedPreferences.range);
   }, []);
 
+  // Mes hides 15D: show 1M in its place without overwriting the saved choice,
+  // and bring 15D back when the card returns to Quincena.
   useEffect(() => {
-    if (!isSalesPeriodHydrated || !isInvalidQuincenaRange) {
+    if (!isSalesPeriodHydrated) {
       return;
     }
 
-    setHistoryTransition("range");
-    setHistoryRange("1M");
-    setRangeOffset(0);
-    writeCorteHistoryPanelPreferences({
-      view: historyView,
-      range: "1M",
-    });
-  }, [historyView, isInvalidQuincenaRange, isSalesPeriodHydrated]);
+    if (isInvalidQuincenaRange) {
+      setHistoryTransition("range");
+      setHistoryRange("1M");
+      setRangeOffset(0);
+      setRestoreQuincenaRange(true);
+      return;
+    }
+
+    if (showQuincenaRange && restoreQuincenaRange) {
+      setHistoryTransition("range");
+      setHistoryRange("15D");
+      setRangeOffset(0);
+      setRestoreQuincenaRange(false);
+    }
+  }, [
+    isInvalidQuincenaRange,
+    isSalesPeriodHydrated,
+    restoreQuincenaRange,
+    showQuincenaRange,
+  ]);
+
+  const preferredRange: CorteHistoryRange = restoreQuincenaRange ? "15D" : activeRange;
 
   useQueries({ queries: initialAdminCorteHistoryQueries(locale, visibleRanges) });
 
@@ -203,7 +221,7 @@ export function HistoryPanel({
                   setHistoryView(value);
                   writeCorteHistoryPanelPreferences({
                     view: value,
-                    range: activeRange,
+                    range: preferredRange,
                   });
                 }
               }}
@@ -240,6 +258,7 @@ export function HistoryPanel({
               setHistoryTransition("range");
               setHistoryRange(value);
               setRangeOffset(0);
+              setRestoreQuincenaRange(false);
               writeCorteHistoryPanelPreferences({
                 view: historyView,
                 range: value,

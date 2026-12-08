@@ -233,13 +233,74 @@ function registerDashboardScreenTests() {
             .getAttribute("aria-selected")
         ).toBe("true");
       });
+      expect(
+        JSON.parse(
+          window.localStorage.getItem(CORTE_HISTORY_PANEL_PREFERENCES_KEY) ?? "{}"
+        ).range
+      ).toBe("15D");
 
       await user.click(within(periodTablist).getByRole("tab", { name: "Quincena" }));
+      await waitFor(() => {
+        expect(
+          within(historyTablist)
+            .getByRole("tab", { name: "Quincena" })
+            .getAttribute("aria-selected")
+        ).toBe("true");
+        expect(screen.getByText("16–30 nov 2026")).toBeInTheDocument();
+      });
+    });
+
+    test("does not restore 15D when the admin picks another range while on Mes", async () => {
+      const user = userEvent.setup();
+      await renderDashboard("es");
+
+      const periodTablist = screen.getByRole("tablist", {
+        name: "Periodo de proyección",
+      });
+      const historyTablist = screen.getAllByRole("tablist")[1];
+
+      await user.click(within(periodTablist).getByRole("tab", { name: "Quincena" }));
+      await user.click(within(historyTablist).getByRole("tab", { name: "Quincena" }));
+      await user.click(within(periodTablist).getByRole("tab", { name: "Mes" }));
+      await user.click(within(historyTablist).getByRole("tab", { name: "6 meses" }));
+      await user.click(within(periodTablist).getByRole("tab", { name: "Quincena" }));
+
+      await waitFor(() => {
+        expect(
+          within(historyTablist)
+            .getByRole("tab", { name: "6 meses" })
+            .getAttribute("aria-selected")
+        ).toBe("true");
+      });
       expect(
-        within(historyTablist)
-          .getByRole("tab", { name: "1 mes" })
-          .getAttribute("aria-selected")
-      ).toBe("true");
+        JSON.parse(
+          window.localStorage.getItem(CORTE_HISTORY_PANEL_PREFERENCES_KEY) ?? "{}"
+        ).range
+      ).toBe("6M");
+    });
+
+    test("only the history range on screen polls; prefetched ranges do not", async () => {
+      const { adminCorteHistoryQueryOptions, initialAdminCorteHistoryQueries } =
+        await import("./history-panel/query");
+
+      for (const options of initialAdminCorteHistoryQueries("es", [
+        "1S",
+        "15D",
+        "1M",
+        "6M",
+        "1A",
+      ])) {
+        expect(options.refetchInterval).toBe(false);
+      }
+
+      expect(
+        adminCorteHistoryQueryOptions({ locale: "es", offset: 0, range: "15D" })
+          .refetchInterval
+      ).toBe(60_000);
+      expect(
+        adminCorteHistoryQueryOptions({ locale: "es", offset: 0, range: "1S" })
+          .refetchInterval
+      ).toBe(60_000);
     });
 
     test("persists Quincena and 15D across reload", async () => {
@@ -306,6 +367,11 @@ function registerDashboardScreenTests() {
             .getAttribute("aria-selected")
         ).toBe("true");
       });
+      expect(
+        JSON.parse(
+          window.localStorage.getItem(CORTE_HISTORY_PANEL_PREFERENCES_KEY) ?? "{}"
+        ).range
+      ).toBe("15D");
     });
 
     test("renders $0.00 and empty history state without errors when a quincena has no sales", async () => {
@@ -391,6 +457,6 @@ if (process.env[ISOLATED_TEST_ENV] === "1") {
       throw new Error(`Isolated dashboard screen tests failed:\n${output}`);
     }
 
-    expect(output).toMatch(/\b7 pass\b/);
+    expect(output).toMatch(/\b9 pass\b/);
   });
 }
