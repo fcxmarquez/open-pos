@@ -11,6 +11,17 @@ const runtime = new CopilotRuntime({
       graphId: "default",
     }),
   },
+  // Scopes threads to the signed-in user. Without it, CopilotKit >=1.91 refuses
+  // to list or clear threads (HTTP 403). This only names the caller: the admin
+  // check in POST below remains the authorization gate.
+  identifyUser: async () => {
+    const session = await auth();
+    const email = session?.user?.email;
+    if (!email) {
+      throw new Error("Unauthorized");
+    }
+    return { id: email, name: session.user.name ?? email };
+  },
 });
 
 const handler = createCopilotRuntimeHandler({

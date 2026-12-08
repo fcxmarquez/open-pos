@@ -12,11 +12,11 @@ import { LangGraphAgent } from "@copilotkit/runtime/langgraph";
  * filtered before the conversion function runs, otherwise replaying them on a
  * later turn throws "message role is not supported."
  *
- * Verified 2026-06-23 against the installed `@copilotkit/runtime@1.56.0`
+ * Verified 2026-12-08 against the installed `@copilotkit/runtime@1.91.0`
  * (`dist/lib/runtime/agent-integrations/langgraph/agent.mjs`): its base
- * `LangGraphAgent.run()` does NOT pre-filter any of these roles — that filter
- * exists only on CopilotKit's `main` branch. So this override is the sole place
- * they are stripped; do not narrow it.
+ * `LangGraphAgent.run()` strips only `reasoning`, not `activity` or
+ * `developer`. So this override is the only place those two are stripped; do
+ * not narrow it.
  */
 const UNSUPPORTED_AG_UI_ROLES = new Set(["reasoning", "activity", "developer"]);
 
