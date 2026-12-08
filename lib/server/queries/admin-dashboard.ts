@@ -1,12 +1,18 @@
 import { format, subDays } from "date-fns";
-import { and, desc, eq, gte, inArray, lt, sum } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, lte, sql, sum } from "drizzle-orm";
 import { getLocale, getTranslations } from "next-intl/server";
 import { db } from "@/db";
 import { products, saleItems, sales, salesSessions } from "@/db/schema";
 import type { Locale } from "@/lib/i18n/config";
 import { getDateFnsLocale } from "@/lib/i18n/date-locale";
 import { getOpenSession } from "@/lib/server/queries/sessions";
-import { getMonthProgress, getTodayDateString, toMexicoDateString } from "@/lib/utils";
+import {
+  formatQuincenaDateRange,
+  getMonthProgress,
+  getQuincenaProgress,
+  getTodayDateString,
+  toMexicoDateString,
+} from "@/lib/utils";
 
 export interface AdminDashboardData {
   comparisonLabel: string;
@@ -22,8 +28,13 @@ export interface AdminDashboardData {
   monthDaysTotal: number;
   openSessionLabel: string | null;
   productsSold: number;
+  quincenaDaysElapsed: number;
+  quincenaDaysTotal: number;
+  quincenaPeriodLabel: string;
   revenueMonthProjected: number;
   revenueMonthToDate: number;
+  revenueQuincenaProjected: number;
+  revenueQuincenaToDate: number;
   revenueToday: number;
   revenueVsLastWeek: number | null;
   staleSession: {
@@ -56,13 +67,20 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
   const today = getTodayDateString();
   const lastWeekDate = getDateStringDaysAgo(7);
   const monthStart = `${today.slice(0, 7)}-01`;
+  const {
+    quincenaDaysElapsed,
+    quincenaDaysTotal,
+    quincenaEndDate,
+    quincenaNumber,
+    quincenaStartDate,
+  } = getQuincenaProgress(today);
 
   const [
     openSession,
     staleSessionRow,
     todaySalesRows,
     lastWeekSalesRows,
-    monthSalesRows,
+    periodSalesRows,
   ] = await Promise.all([
     getOpenSession(),
     db
@@ -91,10 +109,20 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
       .innerJoin(salesSessions, eq(sales.sessionId, salesSessions.id))
       .where(eq(salesSessions.sessionDate, lastWeekDate)),
     db
-      .select({ revenue: sum(sales.total) })
+      .select({
+        monthRevenue: sum(sales.total),
+        quincenaRevenue: sql<
+          string | null
+        >`SUM(${sales.total}) FILTER (WHERE ${salesSessions.sessionDate} >= ${quincenaStartDate})`,
+      })
       .from(sales)
       .innerJoin(salesSessions, eq(sales.sessionId, salesSessions.id))
-      .where(gte(salesSessions.sessionDate, monthStart)),
+      .where(
+        and(
+          gte(salesSessions.sessionDate, monthStart),
+          lte(salesSessions.sessionDate, today)
+        )
+      ),
   ]);
 
   const todaySaleIds = todaySalesRows.map((sale) => sale.id);
@@ -161,10 +189,26 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     0
   );
   const lastWeekRevenue = Number(lastWeekSalesRows[0]?.revenue ?? 0);
-  const revenueMonthToDate = Number(monthSalesRows[0]?.revenue ?? 0);
+  const revenueMonthToDate = Number(periodSalesRows[0]?.monthRevenue ?? 0);
   const { monthDaysElapsed, monthDaysTotal } = getMonthProgress(today);
   const revenueMonthProjected =
     monthDaysElapsed > 0 ? (revenueMonthToDate / monthDaysElapsed) * monthDaysTotal : 0;
+  const revenueQuincenaToDate = Number(periodSalesRows[0]?.quincenaRevenue ?? 0);
+  const revenueQuincenaProjected =
+    quincenaDaysElapsed > 0
+      ? (revenueQuincenaToDate / quincenaDaysElapsed) * quincenaDaysTotal
+      : 0;
+  const quincenaDateRange = formatQuincenaDateRange(
+    quincenaStartDate,
+    quincenaEndDate,
+    locale
+  );
+  const quincenaPeriodLabel = t(
+    quincenaNumber === 1
+      ? "admin.dashboard.quincenaPeriodFirst"
+      : "admin.dashboard.quincenaPeriodSecond",
+    { range: quincenaDateRange }
+  );
   const productsSold = todaySaleItems.reduce((sum, item) => sum + item.quantity, 0);
 
   const revenueVsLastWeek =
@@ -198,8 +242,13 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
       ? t("common.openSessionLabel", { number: openSession.sessionNumber })
       : null,
     productsSold,
+    quincenaDaysElapsed,
+    quincenaDaysTotal,
+    quincenaPeriodLabel,
     revenueMonthProjected,
     revenueMonthToDate,
+    revenueQuincenaProjected,
+    revenueQuincenaToDate,
     revenueToday,
     revenueVsLastWeek,
     topProduct,

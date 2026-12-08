@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { getTableName, type SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
+import * as realUtils from "@/lib/utils";
 
 interface CapturedQuery {
   condition: SQL;
@@ -65,6 +66,7 @@ mock.module("next-intl/server", () => ({
 }));
 
 mock.module("@/lib/utils", () => ({
+  ...realUtils,
   getTodayDateString: () => "2026-07-04",
 }));
 
@@ -104,5 +106,28 @@ describe("getCorteHistoryData", () => {
     expect(historicalQuery?.sql).toContain('"historical_daily_sales"."business_date"');
     expect(historicalQuery?.params).toContain("2026-06-01");
     expect(historicalQuery?.params).toContain("2026-06-30");
+  });
+
+  test("bounds 15D queries to the requested quincena window", async () => {
+    const result = await getCorteHistoryData({ offset: 1, range: "15D" });
+
+    expect(capturedQueries).toHaveLength(2);
+
+    const dialect = new PgDialect();
+    const queryByTable = new Map(
+      capturedQueries.map(({ condition, tableName }) => [
+        tableName,
+        dialect.sqlToQuery(condition),
+      ])
+    );
+    const liveQuery = queryByTable.get("sales_sessions");
+    const historicalQuery = queryByTable.get("historical_daily_sales");
+
+    expect(liveQuery?.params).toContain("2026-06-16");
+    expect(liveQuery?.params).toContain("2026-06-30");
+    expect(historicalQuery?.params).toContain("2026-06-16");
+    expect(historicalQuery?.params).toContain("2026-06-30");
+    expect(result.label).toBe("16–30 jun 2026");
+    expect(result.buckets).toHaveLength(15);
   });
 });

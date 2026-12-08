@@ -1,8 +1,10 @@
 import { format } from "date-fns";
 import { defaultLocale, type Locale } from "@/lib/i18n/config";
 import { getDateFnsLocale } from "@/lib/i18n/date-locale";
+import { formatQuincenaDateRange } from "@/lib/utils";
 
-export const CORTE_HISTORY_RANGES = ["1S", "1M", "6M", "1A"] as const;
+export const CORTE_HISTORY_RANGES = ["1S", "15D", "1M", "6M", "1A"] as const;
+export const MONTH_CORTE_HISTORY_RANGES = ["1S", "1M", "6M", "1A"] as const;
 
 export type CorteHistoryRange = (typeof CORTE_HISTORY_RANGES)[number];
 export type CorteHistoryView = "bar" | "line";
@@ -11,6 +13,7 @@ export type CorteHistoryGranularity = "day" | "month";
 /** Message keys under corte.history.* for range tab labels. */
 export const CORTE_HISTORY_RANGE_LABEL_KEYS = {
   "1S": "range1S",
+  "15D": "range15D",
   "1M": "range1M",
   "6M": "range6M",
   "1A": "range1A",
@@ -19,10 +22,24 @@ export const CORTE_HISTORY_RANGE_LABEL_KEYS = {
 /** Message keys under corte.history.* for range tab aria-labels. */
 export const CORTE_HISTORY_RANGE_ARIA_KEYS = {
   "1S": "range1SAria",
+  "15D": "range15DAria",
   "1M": "range1MAria",
   "6M": "range6MAria",
   "1A": "range1AAria",
 } as const satisfies Record<CorteHistoryRange, string>;
+
+export function getVisibleCorteHistoryRanges(
+  includeQuincena: boolean
+): readonly CorteHistoryRange[] {
+  return includeQuincena ? CORTE_HISTORY_RANGES : MONTH_CORTE_HISTORY_RANGES;
+}
+
+export function resolveCorteHistoryRange(
+  range: CorteHistoryRange,
+  includeQuincena: boolean
+): CorteHistoryRange {
+  return !includeQuincena && range === "15D" ? "1M" : range;
+}
 
 export interface CorteHistoryWindow {
   endDate: string;
@@ -148,6 +165,35 @@ export function getCorteHistoryWindow(
       endDate,
       granularity: "day",
       label: formatDateRangeLabel(startDate, endDate, locale),
+      offset: normalizedOffset,
+      range,
+      startDate,
+    };
+  }
+
+  if (range === "15D") {
+    const { day } = getDateParts(today);
+    const currentHalf = day <= 15 ? 0 : 1;
+    const targetQuincenaIndex =
+      (year * 12 + (month - 1)) * 2 + currentHalf - normalizedOffset;
+    const targetTotalMonths = Math.floor(targetQuincenaIndex / 2);
+    const targetHalf = ((targetQuincenaIndex % 2) + 2) % 2;
+    const targetYear = Math.floor(targetTotalMonths / 12);
+    const targetMonthIndex = ((targetTotalMonths % 12) + 12) % 12;
+    const startDate = dateStringFromParts(
+      targetYear,
+      targetMonthIndex,
+      targetHalf === 0 ? 1 : 16
+    );
+    const endDate =
+      targetHalf === 0
+        ? dateStringFromParts(targetYear, targetMonthIndex, 15)
+        : dateStringFromParts(targetYear, targetMonthIndex + 1, 0);
+
+    return {
+      endDate,
+      granularity: "day",
+      label: formatQuincenaDateRange(startDate, endDate, locale, { includeYear: true }),
       offset: normalizedOffset,
       range,
       startDate,

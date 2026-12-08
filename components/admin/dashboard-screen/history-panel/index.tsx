@@ -24,13 +24,15 @@ import {
 import {
   CORTE_HISTORY_RANGE_ARIA_KEYS,
   CORTE_HISTORY_RANGE_LABEL_KEYS,
-  CORTE_HISTORY_RANGES,
   type CorteHistoryRange,
   type CorteHistoryView,
+  getVisibleCorteHistoryRanges,
   isCorteHistoryRange,
+  resolveCorteHistoryRange,
 } from "@/lib/corte-history";
 import { cn, formatCurrency } from "@/lib/utils";
 import { PanelEmptyState } from "../panel-empty-state";
+import type { SalesCardPeriod } from "../sales-projection-card/preferences";
 import { isHorizontalSwipe } from "./gestures";
 import { HistoryGraph } from "./graph";
 import {
@@ -86,7 +88,15 @@ function ChartViewButton({
   );
 }
 
-export function HistoryPanel() {
+interface HistoryPanelProps {
+  isSalesPeriodHydrated?: boolean;
+  salesPeriod?: SalesCardPeriod;
+}
+
+export function HistoryPanel({
+  isSalesPeriodHydrated = true,
+  salesPeriod = "month",
+}: HistoryPanelProps) {
   const t = useTranslations();
   const tHistory = useTranslations("admin.history");
   const tCorteHistory = useTranslations("corte.history");
@@ -96,6 +106,12 @@ export function HistoryPanel() {
   const [rangeOffset, setRangeOffset] = useState(0);
   const [historyTransition, setHistoryTransition] = useState<HistoryTransition>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const showQuincenaRange = salesPeriod === "quincena";
+  const visibleRanges = getVisibleCorteHistoryRanges(showQuincenaRange);
+  const isInvalidQuincenaRange = !showQuincenaRange && historyRange === "15D";
+  const activeRange = resolveCorteHistoryRange(historyRange, showQuincenaRange);
+  const activeOffset = isInvalidQuincenaRange ? 0 : rangeOffset;
 
   useEffect(() => {
     const storedPreferences = readCorteHistoryPanelPreferences();
@@ -107,18 +123,32 @@ export function HistoryPanel() {
     setHistoryRange(storedPreferences.range);
   }, []);
 
-  useQueries({ queries: initialAdminCorteHistoryQueries(locale) });
+  useEffect(() => {
+    if (!isSalesPeriodHydrated || !isInvalidQuincenaRange) {
+      return;
+    }
+
+    setHistoryTransition("range");
+    setHistoryRange("1M");
+    setRangeOffset(0);
+    writeCorteHistoryPanelPreferences({
+      view: historyView,
+      range: "1M",
+    });
+  }, [historyView, isInvalidQuincenaRange, isSalesPeriodHydrated]);
+
+  useQueries({ queries: initialAdminCorteHistoryQueries(locale, visibleRanges) });
 
   const historyQuery = useQuery(
     adminCorteHistoryQueryOptions({
       locale,
-      offset: rangeOffset,
-      range: historyRange,
+      offset: activeOffset,
+      range: activeRange,
     })
   );
 
   const history = historyQuery.data;
-  const canMoveForward = rangeOffset > 0;
+  const canMoveForward = activeOffset > 0;
 
   function moveToPreviousRange() {
     setHistoryTransition("previous");
@@ -173,7 +203,7 @@ export function HistoryPanel() {
                   setHistoryView(value);
                   writeCorteHistoryPanelPreferences({
                     view: value,
-                    range: historyRange,
+                    range: activeRange,
                   });
                 }
               }}
@@ -204,9 +234,9 @@ export function HistoryPanel() {
         </div>
 
         <Tabs
-          value={historyRange}
+          value={activeRange}
           onValueChange={(value) => {
-            if (isCorteHistoryRange(value)) {
+            if (isCorteHistoryRange(value) && visibleRanges.includes(value)) {
               setHistoryTransition("range");
               setHistoryRange(value);
               setRangeOffset(0);
@@ -217,11 +247,16 @@ export function HistoryPanel() {
             }
           }}
         >
-          <TabsList className="grid h-auto w-full grid-cols-4 rounded-full p-1 md:w-fit">
-            {CORTE_HISTORY_RANGES.map((range) => (
+          <TabsList
+            className={cn(
+              "grid h-auto w-full rounded-full p-1 md:w-fit",
+              showQuincenaRange ? "grid-cols-5" : "grid-cols-4"
+            )}
+          >
+            {visibleRanges.map((range) => (
               <TabsTrigger
                 aria-label={tCorteHistory(CORTE_HISTORY_RANGE_ARIA_KEYS[range])}
-                className="rounded-full px-4"
+                className="rounded-full px-2 md:px-4"
                 key={range}
                 value={range}
               >

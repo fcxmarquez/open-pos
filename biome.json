@@ -115,6 +115,7 @@
     },
     {
       "includes": [
+        "lib/server/queries/admin-dashboard.test.ts",
         "lib/server/queries/corte-history.test.ts",
         "lib/server/queries/products.test.ts"
       ],

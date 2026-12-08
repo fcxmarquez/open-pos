@@ -73,6 +73,61 @@ export function getMonthProgress(dateString: string): {
   return { monthDaysElapsed: day, monthDaysTotal };
 }
 
+export interface QuincenaProgress {
+  quincenaDaysElapsed: number;
+  quincenaDaysTotal: number;
+  quincenaEndDate: string;
+  quincenaNumber: 1 | 2;
+  quincenaStartDate: string;
+}
+
+/**
+ * Returns quincena progress and boundaries for a "YYYY-MM-DD" date string.
+ * Quincena 1 is days 1–15; Quincena 2 is day 16 through the last day of the month.
+ */
+export function getQuincenaProgress(dateString: string): QuincenaProgress {
+  const [year, month, day] = dateString.split("-").map(Number);
+  const monthDaysTotal = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const yearMonth = dateString.slice(0, 7);
+
+  if (day <= 15) {
+    return {
+      quincenaDaysElapsed: day,
+      quincenaDaysTotal: 15,
+      quincenaEndDate: `${yearMonth}-15`,
+      quincenaNumber: 1,
+      quincenaStartDate: `${yearMonth}-01`,
+    };
+  }
+
+  return {
+    quincenaDaysElapsed: day - 15,
+    quincenaDaysTotal: monthDaysTotal - 15,
+    quincenaEndDate: `${yearMonth}-${String(monthDaysTotal).padStart(2, "0")}`,
+    quincenaNumber: 2,
+    quincenaStartDate: `${yearMonth}-16`,
+  };
+}
+
+/**
+ * Formats a same-month quincena date range as "16–30 nov" (or "16–30 nov 2026"
+ * when `includeYear` is true) using the localized short month name.
+ */
+export function formatQuincenaDateRange(
+  startDate: string,
+  endDate: string,
+  locale: string = defaultLocale,
+  options?: { includeYear?: boolean }
+): string {
+  const [year, month, startDay] = startDate.split("-").map(Number);
+  const [, , endDay] = endDate.split("-").map(Number);
+  const monthLabel = format(new Date(year, month - 1, startDay, 12), "MMM", {
+    locale: getDateFnsLocale(resolveLocale(locale)),
+  });
+  const base = `${startDay}–${endDay} ${monthLabel}`;
+  return options?.includeYear ? `${base} ${year}` : base;
+}
+
 /**
  * Anchors a Date on Mexico City's calendar date, reconstructed as noon in
  * the current runtime's local time (not noon UTC — plain "YYYY-MM-DDTHH:mm:ss"

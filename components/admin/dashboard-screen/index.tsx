@@ -6,13 +6,12 @@ import { formatDistanceToNow } from "date-fns";
 import {
   ArrowDownRight,
   ArrowUpRight,
-  CalendarDays,
   ReceiptText,
   TrendingUp,
   Wallet,
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { adminDashboardQueryOptions } from "@/components/admin/dashboard-screen/query";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,6 +22,12 @@ import { getDateFnsLocale } from "@/lib/i18n/date-locale";
 import { formatCurrency } from "@/lib/utils";
 import { HistoryPanel } from "./history-panel";
 import { LatestTransactionsPanel } from "./latest-transactions-panel";
+import { SalesProjectionCard } from "./sales-projection-card";
+import {
+  readSalesCardPeriodPreference,
+  type SalesCardPeriod,
+  writeSalesCardPeriodPreference,
+} from "./sales-projection-card/preferences";
 import { DashboardSkeleton } from "./skeleton";
 import { StaleSessionBanner } from "./stale-session-banner";
 import { SummaryCard } from "./summary-card";
@@ -39,6 +44,21 @@ export function AdminDashboardScreen() {
   const [dismissedStaleSessionId, setDismissedStaleSessionId] = useState<string | null>(
     null
   );
+  const [salesPeriod, setSalesPeriod] = useState<SalesCardPeriod>("month");
+  const [isSalesPeriodHydrated, setIsSalesPeriodHydrated] = useState(false);
+
+  useEffect(() => {
+    const storedPeriod = readSalesCardPeriodPreference();
+    if (storedPeriod) {
+      setSalesPeriod(storedPeriod);
+    }
+    setIsSalesPeriodHydrated(true);
+  }, []);
+
+  function handleSalesPeriodChange(period: SalesCardPeriod) {
+    setSalesPeriod(period);
+    writeSalesCardPeriodPreference(period);
+  }
 
   const showStaleBanner = Boolean(
     data?.staleSession && data.staleSession.id !== dismissedStaleSessionId
@@ -106,42 +126,19 @@ export function AdminDashboardScreen() {
           )}
 
           <div className="grid gap-4 md:grid-cols-4">
-            <Card className="rounded-3xl">
-              <CardHeader className="space-y-3">
-                <div className="flex items-center justify-between gap-3">
-                  <p className="text-sm text-muted-foreground">
-                    {tAdmin("monthProjection")}
-                  </p>
-                  <CalendarDays className="h-5 w-5 text-muted-foreground" />
-                </div>
-                <CardTitle className="text-3xl">
-                  {formatCurrency(data.revenueMonthProjected, locale)}
-                </CardTitle>
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-xs text-muted-foreground">
-                    <span>
-                      {tAdmin("accumulated", {
-                        amount: formatCurrency(data.revenueMonthToDate, locale),
-                      })}
-                    </span>
-                    <span>
-                      {tAdmin("dayProgress", {
-                        elapsed: data.monthDaysElapsed,
-                        total: data.monthDaysTotal,
-                      })}
-                    </span>
-                  </div>
-                  <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-                    <div
-                      className="h-full rounded-full bg-primary"
-                      style={{
-                        width: `${(data.monthDaysElapsed / data.monthDaysTotal) * 100}%`,
-                      }}
-                    />
-                  </div>
-                </div>
-              </CardHeader>
-            </Card>
+            <SalesProjectionCard
+              monthDaysElapsed={data.monthDaysElapsed}
+              monthDaysTotal={data.monthDaysTotal}
+              onPeriodChange={handleSalesPeriodChange}
+              period={salesPeriod}
+              quincenaDaysElapsed={data.quincenaDaysElapsed}
+              quincenaDaysTotal={data.quincenaDaysTotal}
+              quincenaPeriodLabel={data.quincenaPeriodLabel}
+              revenueMonthProjected={data.revenueMonthProjected}
+              revenueMonthToDate={data.revenueMonthToDate}
+              revenueQuincenaProjected={data.revenueQuincenaProjected}
+              revenueQuincenaToDate={data.revenueQuincenaToDate}
+            />
 
             <SummaryCard
               label={tAdmin("revenueToday")}
@@ -232,7 +229,10 @@ export function AdminDashboardScreen() {
               productsSold={data.productsSold}
               latestTransactions={data.latestTransactions}
             />
-            <HistoryPanel />
+            <HistoryPanel
+              isSalesPeriodHydrated={isSalesPeriodHydrated}
+              salesPeriod={salesPeriod}
+            />
           </div>
         </>
       )}

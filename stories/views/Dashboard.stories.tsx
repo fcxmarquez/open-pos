@@ -44,6 +44,20 @@ const EMPTY_CORTE_HISTORY = buildCorteHistoryData(
   []
 );
 
+const MOCK_QUINCENA_HISTORY = buildCorteHistoryData(
+  getCorteHistoryWindow("15D", 0, STORY_TODAY),
+  [
+    { bucket: "2026-04-01", closedSessions: 2, revenue: 910 },
+    { bucket: "2026-04-03", closedSessions: 1, revenue: 780 },
+    { bucket: "2026-04-06", closedSessions: 1, revenue: 860 },
+    { bucket: "2026-04-07", closedSessions: 2, revenue: 1460 },
+    { bucket: "2026-04-08", closedSessions: 2, revenue: 515 },
+    { bucket: "2026-04-09", closedSessions: 2, revenue: 740 },
+    { bucket: "2026-04-10", closedSessions: 2, revenue: 940 },
+    { bucket: "2026-04-11", closedSessions: 3, revenue: 595 },
+  ]
+);
+
 const BASE_DATA: AdminDashboardData = {
   comparisonLabel: "vs sábado pasado",
   generatedAt: "2026-04-11T18:00:00.000Z",
@@ -53,8 +67,13 @@ const BASE_DATA: AdminDashboardData = {
   monthDaysTotal: 30,
   openSessionLabel: "Sesión abierta · Turno 1",
   productsSold: 66,
+  quincenaDaysElapsed: 11,
+  quincenaDaysTotal: 15,
+  quincenaPeriodLabel: "1ª quincena · 1–15 abr",
   revenueMonthProjected: 21319.36,
   revenueMonthToDate: 9628.1,
+  revenueQuincenaProjected: 13129.23,
+  revenueQuincenaToDate: 9628.1,
   revenueToday: 595.0,
   revenueVsLastWeek: 250.6,
   staleSession: null,
@@ -79,6 +98,10 @@ function seedCorteHistoryQueries(qc: QueryClient, currentHistory: CorteHistoryDa
         buildCorteHistoryData(window, [])
       );
     }
+  }
+
+  if (currentHistory.hasData) {
+    qc.setQueryData(adminCorteHistoryQueryKey("es", "15D", 0), MOCK_QUINCENA_HISTORY);
   }
 
   qc.setQueryData(
