@@ -6,7 +6,6 @@ import { getTranslations } from "next-intl/server";
 import { z } from "zod";
 import { db } from "@/db";
 import { products, saleItems, sales, salesSessions } from "@/db/schema";
-import { requireSession } from "@/lib/auth/require-session";
 import {
   clampDiscountPercent,
   computeDiscountBreakdown,
@@ -113,7 +112,6 @@ async function getOrCreateOpenSession(tx: DbTransaction): Promise<string> {
 export async function completeSale(
   input: z.input<ReturnType<typeof createCompleteSaleSchema>>
 ): Promise<ActionResult<CompleteSaleResult>> {
-  await requireSession();
   const t = await getTranslations("validation");
   const tErrors = await getTranslations("errors");
   const completeSaleSchema = createCompleteSaleSchema(t);
