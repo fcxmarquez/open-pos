@@ -1,0 +1,36 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "timezone": "America/Mexico_City",
+  "schedule": ["* 0-5 * * 1"],
+  "semanticCommits": "enabled",
+  "labels": ["dependencies"],
+  "automerge": false,
+  "rangeStrategy": "bump",
+  "minimumReleaseAge": "3 days",
+  "internalChecksFilter": "strict",
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["* 0-5 * * 1"],
+    "minimumReleaseAge": null
+  },
+  "vulnerabilityAlerts": {
+    "labels": ["dependencies", "security"],
+    "minimumReleaseAge": "12 hours"
+  },
+  "osvVulnerabilityAlerts": true,
+  "packageRules": [
+    {
+      "description": "One weekly PR for stable minor/patch updates. Excludes 0.x packages, whose minor/patch releases can break, and next-auth, an auth-critical v5 beta that always gets its own PR.",
+      "matchPackageNames": ["!next-auth"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "matchCurrentVersion": "!/^0\\./",
+      "groupName": "all non-major dependencies"
+    },
+    {
+      "description": "Create the weekly lock file refresh before other PRs: it is what updates transitive dependencies in bun.lock, so it must not wait behind the open-PR limit.",
+      "matchUpdateTypes": ["lockFileMaintenance"],
+      "prPriority": 10
+    }
+  ]
+}
