@@ -264,3 +264,22 @@ export const NoHistory: Story = {
   name: "Sin historial de cortes",
   decorators: [withData(BASE_DATA, EMPTY_CORTE_HISTORY)],
 };
+
+export const NoProjection: Story = {
+  name: "Sin datos para proyectar",
+  decorators: [
+    withData(
+      {
+        ...BASE_DATA,
+        monthDaysElapsed: 1,
+        quincenaDaysElapsed: 1,
+        revenueMonthProjected: null,
+        revenueMonthToDate: 595.0,
+        revenueQuincenaProjected: null,
+        revenueQuincenaToDate: 595.0,
+        revenueVsLastWeek: null,
+      },
+      EMPTY_CORTE_HISTORY
+    ),
+  ],
+};

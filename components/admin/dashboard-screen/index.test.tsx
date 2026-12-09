@@ -403,6 +403,34 @@ function registerDashboardScreenTests() {
       });
     });
 
+    test("hides the projection but keeps Acumulado when there is nothing to project from", async () => {
+      const user = userEvent.setup();
+      mockDashboardData = createDashboardData({
+        monthDaysElapsed: 1,
+        quincenaDaysElapsed: 1,
+        revenueMonthProjected: null,
+        revenueMonthToDate: 300,
+        revenueQuincenaProjected: null,
+        revenueQuincenaToDate: 300,
+      });
+
+      await renderDashboard("es");
+
+      expect(screen.queryByText("Proyección del mes")).not.toBeInTheDocument();
+      expect(screen.queryByText("$0.00")).not.toBeInTheDocument();
+      expect(screen.getByText("Acumulado: $300.00")).toBeInTheDocument();
+      expect(screen.getByText("Día 1 de 30")).toBeInTheDocument();
+
+      const periodTablist = screen.getByRole("tablist", {
+        name: "Periodo de proyección",
+      });
+      await user.click(within(periodTablist).getByRole("tab", { name: "Quincena" }));
+
+      expect(screen.queryByText("Proyección de la quincena")).not.toBeInTheDocument();
+      expect(screen.getByText("Acumulado: $300.00")).toBeInTheDocument();
+      expect(screen.getByText("Día 1 de 15")).toBeInTheDocument();
+    });
+
     test("renders English labels for the selector, projection card, and 15D history tab", async () => {
       const user = userEvent.setup();
       mockDashboardData = createDashboardData({
@@ -457,6 +485,6 @@ if (process.env[ISOLATED_TEST_ENV] === "1") {
       throw new Error(`Isolated dashboard screen tests failed:\n${output}`);
     }
 
-    expect(output).toMatch(/\b9 pass\b/);
+    expect(output).toMatch(/\b10 pass\b/);
   });
 }

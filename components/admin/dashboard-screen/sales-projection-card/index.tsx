@@ -15,9 +15,9 @@ interface SalesProjectionCardProps {
   quincenaDaysElapsed: number;
   quincenaDaysTotal: number;
   quincenaPeriodLabel: string;
-  revenueMonthProjected: number;
+  revenueMonthProjected: number | null;
   revenueMonthToDate: number;
-  revenueQuincenaProjected: number;
+  revenueQuincenaProjected: number | null;
   revenueQuincenaToDate: number;
 }
 
@@ -82,14 +82,16 @@ export function SalesProjectionCard({
           />
         </div>
 
-        <div className="space-y-1">
-          <p className="text-sm text-muted-foreground">
-            {isQuincena ? tAdmin("quincenaProjection") : tAdmin("monthProjection")}
-          </p>
-          <CardTitle className="text-3xl">
-            {formatCurrency(projectedRevenue, locale)}
-          </CardTitle>
-        </div>
+        {projectedRevenue !== null ? (
+          <div className="space-y-1">
+            <p className="text-sm text-muted-foreground">
+              {isQuincena ? tAdmin("quincenaProjection") : tAdmin("monthProjection")}
+            </p>
+            <CardTitle className="text-3xl">
+              {formatCurrency(projectedRevenue, locale)}
+            </CardTitle>
+          </div>
+        ) : null}
 
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-muted-foreground">

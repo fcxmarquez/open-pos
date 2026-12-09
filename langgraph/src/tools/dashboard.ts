@@ -15,7 +15,7 @@ export const getDashboardSnapshot = tool(
   {
     name: "get_dashboard_snapshot",
     description:
-      "Returns today's sales summary: revenue, transaction count, products sold, top product, MTD projection, and stale session status. Use this for questions like '¿cómo vamos hoy?' or '¿cuánto llevamos?'.",
+      "Returns today's sales summary: revenue, transaction count, products sold, top product, month and quincena sales projections (null when there is no sales history yet), and stale session status. Use this for questions like '¿cómo vamos hoy?' or '¿cuánto llevamos?'.",
     schema: z.object({}),
   }
 );
