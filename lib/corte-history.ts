@@ -354,3 +354,53 @@ export function buildCorteHistoryData(
     totalRevenue: buckets.reduce((total, bucket) => total + bucket.revenue, 0),
   };
 }
+
+/** The sales card's month projection, tagged with the month it projects. */
+export interface CorteHistoryMonthProjection {
+  /** `YYYY-MM` of the store's current month. */
+  monthKey: string;
+  /** "Proyección del mes"; `null` when the sales card hides it. */
+  revenue: number | null;
+}
+
+export interface CorteHistoryProjection {
+  bucketIndex: number;
+  closedRevenue: number;
+  projectedRevenue: number;
+}
+
+/**
+ * Where the current month's projection goes in a history window, or `null`
+ * when it should not be drawn: day views, past windows, a window without the
+ * current month, no projection, or a projection that adds nothing above the
+ * closed revenue.
+ */
+export function getCorteHistoryProjection(
+  data: Pick<CorteHistoryData, "buckets" | "granularity" | "offset">,
+  projection: CorteHistoryMonthProjection | null | undefined
+): CorteHistoryProjection | null {
+  if (
+    !projection ||
+    projection.revenue === null ||
+    !Number.isFinite(projection.revenue) ||
+    data.granularity !== "month" ||
+    data.offset !== 0
+  ) {
+    return null;
+  }
+
+  const bucketIndex = data.buckets.findIndex(
+    (bucket) => bucket.key === projection.monthKey
+  );
+  const bucket = data.buckets[bucketIndex];
+
+  if (!bucket || projection.revenue <= bucket.revenue) {
+    return null;
+  }
+
+  return {
+    bucketIndex,
+    closedRevenue: bucket.revenue,
+    projectedRevenue: projection.revenue,
+  };
+}

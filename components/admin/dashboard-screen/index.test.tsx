@@ -23,6 +23,7 @@ function createDashboardData(
 ): AdminDashboardData {
   return {
     comparisonLabel: "vs viernes pasado",
+    currentMonthKey: "2026-11",
     generatedAt: "2026-11-20T18:00:00.000Z",
     hasOpenSession: true,
     latestTransactions: [],
@@ -431,6 +432,53 @@ function registerDashboardScreenTests() {
       expect(screen.getByText("Día 1 de 15")).toBeInTheDocument();
     });
 
+    test("shows the month projection legend only on the current 6M and 1A windows", async () => {
+      const user = userEvent.setup();
+      await renderDashboard("es");
+
+      // 1S: day buckets, so no projection.
+      expect(screen.queryByText("Cerrado")).not.toBeInTheDocument();
+
+      const historyTablist = screen.getAllByRole("tablist")[1];
+      await user.click(within(historyTablist).getByRole("tab", { name: "6 meses" }));
+
+      await waitFor(() => {
+        expect(screen.getByText("Cerrado")).toBeInTheDocument();
+      });
+      // Once in the sales card, once in the history legend.
+      expect(screen.getAllByText("Proyección del mes")).toHaveLength(2);
+
+      await user.click(within(historyTablist).getByRole("tab", { name: "1 año" }));
+      await waitFor(() => {
+        expect(screen.getByText("Cerrado")).toBeInTheDocument();
+      });
+
+      await user.click(screen.getByRole("button", { name: "Anterior" }));
+      await waitFor(() => {
+        expect(screen.queryByText("Cerrado")).not.toBeInTheDocument();
+      });
+    });
+
+    test("shows no month projection in 6M when the sales card has none", async () => {
+      const user = userEvent.setup();
+      mockDashboardData = createDashboardData({ revenueMonthProjected: null });
+
+      await renderDashboard("es");
+
+      const historyTablist = screen.getAllByRole("tablist")[1];
+      await user.click(within(historyTablist).getByRole("tab", { name: "6 meses" }));
+
+      await waitFor(() => {
+        expect(
+          within(historyTablist)
+            .getByRole("tab", { name: "6 meses" })
+            .getAttribute("aria-selected")
+        ).toBe("true");
+      });
+      expect(screen.queryByText("Cerrado")).not.toBeInTheDocument();
+      expect(screen.queryByText("Proyección del mes")).not.toBeInTheDocument();
+    });
+
     test("renders English labels for the selector, projection card, and 15D history tab", async () => {
       const user = userEvent.setup();
       mockDashboardData = createDashboardData({
@@ -485,6 +533,6 @@ if (process.env[ISOLATED_TEST_ENV] === "1") {
       throw new Error(`Isolated dashboard screen tests failed:\n${output}`);
     }
 
-    expect(output).toMatch(/\b10 pass\b/);
+    expect(output).toMatch(/\b12 pass\b/);
   });
 }

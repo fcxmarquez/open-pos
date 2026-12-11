@@ -58,8 +58,20 @@ const MOCK_QUINCENA_HISTORY = buildCorteHistoryData(
   ]
 );
 
+// Jan–Apr 2026: April is in progress, so 6M shows the dotted month projection.
+const MOCK_SEMESTER_HISTORY = buildCorteHistoryData(
+  getCorteHistoryWindow("6M", 0, STORY_TODAY),
+  [
+    { bucket: "2026-01-31", closedSessions: 24, revenue: 13840 },
+    { bucket: "2026-02-28", closedSessions: 22, revenue: 22110 },
+    { bucket: "2026-03-31", closedSessions: 26, revenue: 24590 },
+    { bucket: "2026-04-10", closedSessions: 12, revenue: 9033.1 },
+  ]
+);
+
 const BASE_DATA: AdminDashboardData = {
   comparisonLabel: "vs sábado pasado",
+  currentMonthKey: "2026-04",
   generatedAt: "2026-04-11T18:00:00.000Z",
   hasOpenSession: true,
   latestTransactions: MOCK_TRANSACTIONS,
@@ -102,6 +114,7 @@ function seedCorteHistoryQueries(qc: QueryClient, currentHistory: CorteHistoryDa
 
   if (currentHistory.hasData) {
     qc.setQueryData(adminCorteHistoryQueryKey("es", "15D", 0), MOCK_QUINCENA_HISTORY);
+    qc.setQueryData(adminCorteHistoryQueryKey("es", "6M", 0), MOCK_SEMESTER_HISTORY);
   }
 
   qc.setQueryData(

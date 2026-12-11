@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   buildCorteHistoryData,
+  getCorteHistoryProjection,
   getCorteHistoryWindow,
   getVisibleCorteHistoryRanges,
   isCorteHistoryRange,
@@ -444,5 +445,66 @@ describe("buildCorteHistoryData", () => {
     expect(result.closedSessionsCount).toBe(0);
     expect(result.hasData).toBe(false);
     expect(result.totalRevenue).toBe(0);
+  });
+});
+
+describe("getCorteHistoryProjection", () => {
+  const TODAY = "2026-12-11";
+  const semester = buildCorteHistoryData(getCorteHistoryWindow("6M", 0, TODAY), [
+    { bucket: "2026-11-30", closedSessions: 1, revenue: 17000 },
+    { bucket: "2026-12-10", closedSessions: 1, revenue: 7412.1 },
+  ]);
+  const monthProjection = { monthKey: "2026-12", revenue: 21350 };
+
+  test("places the month projection on the current month bucket in 6M and 1A", () => {
+    expect(getCorteHistoryProjection(semester, monthProjection)).toEqual({
+      bucketIndex: 5,
+      closedRevenue: 7412.1,
+      projectedRevenue: 21350,
+    });
+
+    const year = buildCorteHistoryData(getCorteHistoryWindow("1A", 0, TODAY), []);
+    expect(getCorteHistoryProjection(year, monthProjection)).toEqual({
+      bucketIndex: 11,
+      closedRevenue: 0,
+      projectedRevenue: 21350,
+    });
+  });
+
+  test("shows no projection for past windows", () => {
+    const pastSemester = buildCorteHistoryData(getCorteHistoryWindow("6M", 1, TODAY), []);
+    const pastYear = buildCorteHistoryData(getCorteHistoryWindow("1A", 1, TODAY), []);
+
+    expect(getCorteHistoryProjection(pastSemester, monthProjection)).toBeNull();
+    expect(getCorteHistoryProjection(pastYear, monthProjection)).toBeNull();
+  });
+
+  test("shows no projection for day views", () => {
+    for (const range of ["1S", "15D", "1M"] as const) {
+      const data = buildCorteHistoryData(getCorteHistoryWindow(range, 0, TODAY), []);
+      expect(getCorteHistoryProjection(data, monthProjection)).toBeNull();
+    }
+  });
+
+  test("shows no projection when the sales card has none", () => {
+    expect(getCorteHistoryProjection(semester, null)).toBeNull();
+    expect(
+      getCorteHistoryProjection(semester, { monthKey: "2026-12", revenue: null })
+    ).toBeNull();
+  });
+
+  test("shows no projection when it does not exceed the closed revenue", () => {
+    expect(
+      getCorteHistoryProjection(semester, { monthKey: "2026-12", revenue: 7412.1 })
+    ).toBeNull();
+    expect(
+      getCorteHistoryProjection(semester, { monthKey: "2026-12", revenue: 5000 })
+    ).toBeNull();
+  });
+
+  test("shows no projection when the window does not hold the projected month", () => {
+    expect(
+      getCorteHistoryProjection(semester, { monthKey: "2027-01", revenue: 21350 })
+    ).toBeNull();
   });
 });
