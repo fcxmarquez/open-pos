@@ -32,15 +32,6 @@ export function addDaysToDateString(dateString: string, days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
-/** Number of calendar days from `startDate` (inclusive) to `endDate` (exclusive). */
-function countDaysBefore(startDate: string, endDate: string): number {
-  const millisecondsPerDay = 24 * 60 * 60 * 1000;
-  return Math.round(
-    (dateStringToUtcNoon(endDate).getTime() - dateStringToUtcNoon(startDate).getTime()) /
-      millisecondsPerDay
-  );
-}
-
 /** The finished days behind the recent pace: the 28 days before `today`, inclusive. */
 export function getRecentPaceWindow(today: string): {
   endDate: string;
@@ -52,60 +43,51 @@ export function getRecentPaceWindow(today: string): {
   };
 }
 
-/**
- * Finished days of the period (today excluded) that fall on or after the
- * store's first day of data, so a new store does not count days before it
- * existed as $0 days.
- */
-export function getFinishedPeriodDays({
-  historyStartDate,
-  periodStartDate,
-  today,
-}: {
+/** Daily revenue of finished days, from live sales and imported history. */
+export interface DailyRevenueHistory {
+  /** Imported days (`historical_daily_sales`); a `null` revenue is a blank row. */
+  historicalRows: DailyRevenueRow[];
+  /** First date with any live session or imported row, or `null` with no data. */
   historyStartDate: string | null;
-  periodStartDate: string;
+  /** Live sales per session date. They win over imported rows for the same date. */
+  liveRows: DailyRevenueRow[];
+  /** Today as "YYYY-MM-DD" (Mexico City). Today is never a finished day. */
   today: string;
-}): number {
-  if (!historyStartDate) {
-    return 0;
-  }
+}
 
-  const firstDay =
-    historyStartDate > periodStartDate ? historyStartDate : periodStartDate;
-  return Math.max(0, countDaysBefore(firstDay, today));
+export interface FinishedDaysSummary {
+  /** Finished days with a known amount, including days without sales ($0). */
+  knownDays: number;
+  /** Revenue of the finished days with a known amount. */
+  knownRevenue: number;
+  /** Finished days whose amount is unknown (blank imported rows). */
+  unknownDays: number;
 }
 
 /**
- * Average daily revenue of the last 28 finished days, crossing month and
- * quincena boundaries.
+ * Summarizes the finished days from `startDate` up to the day before `today`,
+ * using the same rules for the recent pace and for the current period:
  *
- * - Live rows win over historical rows for the same date.
- * - Days with no row count as $0 (the store did not sell).
- * - Historical rows with an unknown amount are left out of both the sum and
- *   the day count.
- * - Days before the store's first day of data are left out, so a store with
- *   less than 28 days of history uses the days that exist.
- *
- * Returns `null` when there is no finished day with a known amount.
+ * - Live rows win over imported rows for the same date.
+ * - Days with no row are known $0 days (the store did not sell).
+ * - Imported rows with an unknown amount are unknown days: they are left out
+ *   of the known sum and the known day count.
+ * - Days before the store's first day of data are skipped, so a new store
+ *   only uses the days that exist.
  */
-export function getRecentDailyPace({
+export function summarizeFinishedDays({
   historicalRows,
   historyStartDate,
   liveRows,
+  startDate,
   today,
-}: {
-  historicalRows: DailyRevenueRow[];
-  historyStartDate: string | null;
-  liveRows: DailyRevenueRow[];
-  today: string;
-}): number | null {
+}: DailyRevenueHistory & { startDate: string }): FinishedDaysSummary {
+  const summary: FinishedDaysSummary = { knownDays: 0, knownRevenue: 0, unknownDays: 0 };
+
   if (!historyStartDate) {
-    return null;
+    return summary;
   }
 
-  const window = getRecentPaceWindow(today);
-  const firstDay =
-    historyStartDate > window.startDate ? historyStartDate : window.startDate;
   const revenueByDate = new Map<string, number | null>();
 
   for (const row of historicalRows) {
@@ -115,21 +97,36 @@ export function getRecentDailyPace({
     revenueByDate.set(row.date, row.revenue);
   }
 
-  let knownDays = 0;
-  let totalRevenue = 0;
+  const firstDay = historyStartDate > startDate ? historyStartDate : startDate;
 
-  for (let date = firstDay; date <= window.endDate; date = addDaysToDateString(date, 1)) {
+  for (let date = firstDay; date < today; date = addDaysToDateString(date, 1)) {
     const revenue = revenueByDate.has(date) ? revenueByDate.get(date) : 0;
 
     if (revenue === null || revenue === undefined) {
+      summary.unknownDays += 1;
       continue;
     }
 
-    knownDays += 1;
-    totalRevenue += revenue;
+    summary.knownDays += 1;
+    summary.knownRevenue += revenue;
   }
 
-  return knownDays > 0 ? totalRevenue / knownDays : null;
+  return summary;
+}
+
+/**
+ * Average daily revenue of the last 28 finished days, crossing month and
+ * quincena boundaries (see `summarizeFinishedDays` for how days count).
+ *
+ * Returns `null` when there is no finished day with a known amount.
+ */
+export function getRecentDailyPace(history: DailyRevenueHistory): number | null {
+  const { knownDays, knownRevenue } = summarizeFinishedDays({
+    ...history,
+    startDate: getRecentPaceWindow(history.today).startDate,
+  });
+
+  return knownDays > 0 ? knownRevenue / knownDays : null;
 }
 
 export interface PeriodRevenueProjectionInput {
@@ -137,19 +134,21 @@ export interface PeriodRevenueProjectionInput {
   baselineDailyRate: number | null;
   /** Days of the period still to come after today. */
   daysAfterToday: number;
-  /** Finished days of the period (today excluded). */
+  /** Finished days of the period with a known amount (today excluded). */
   finishedPeriodDays: number;
-  /** Period revenue of the finished days (today excluded). */
+  /** Revenue of those finished days, live and imported. */
   finishedPeriodRevenue: number;
   /** Revenue so far today. */
   todayRevenue: number;
+  /** Finished days of the period with an unknown amount; they are estimated at the rate. */
+  unknownFinishedDays: number;
 }
 
 /**
  * Projects the period's total revenue.
  *
  * `rate = (finishedPeriodRevenue + 7 × baseline) ÷ (finishedPeriodDays + 7)`
- * `projection = finishedPeriodRevenue + max(todayRevenue, rate) + rate × daysAfterToday`
+ * `projection = finishedPeriodRevenue + max(todayRevenue, rate) + rate × (daysAfterToday + unknownFinishedDays)`
  *
  * With no history, the rate is the period's own pace of finished days. With
  * neither history nor finished days, there is nothing to project from and the
@@ -161,6 +160,7 @@ export function projectPeriodRevenue({
   finishedPeriodDays,
   finishedPeriodRevenue,
   todayRevenue,
+  unknownFinishedDays,
 }: PeriodRevenueProjectionInput): number | null {
   let dailyRate: number;
 
@@ -174,9 +174,9 @@ export function projectPeriodRevenue({
     return null;
   }
 
+  const estimatedDays = Math.max(0, daysAfterToday) + Math.max(0, unknownFinishedDays);
+
   return (
-    finishedPeriodRevenue +
-    Math.max(todayRevenue, dailyRate) +
-    dailyRate * Math.max(0, daysAfterToday)
+    finishedPeriodRevenue + Math.max(todayRevenue, dailyRate) + dailyRate * estimatedDays
   );
 }

@@ -35,18 +35,21 @@ function getMessage(
 }
 
 interface MockPeriodTotals {
-  finishedMonthRevenue: string | null;
-  finishedQuincenaRevenue: string | null;
   monthRevenue: string | null;
   quincenaRevenue: string | null;
 }
 
-/** One live row per finished day of the 28-day window before `today`. */
-function recentLiveRows(today: string, revenue: string) {
-  return Array.from({ length: 28 }, (_, index) => ({
-    liveDate: addDaysToDateString(today, index - 28),
+/** One live row per day, `days` days from `startDate`. */
+function liveRowsFrom(startDate: string, days: number, revenue: string) {
+  return Array.from({ length: days }, (_, index) => ({
+    liveDate: addDaysToDateString(startDate, index),
     liveRevenue: revenue,
   }));
+}
+
+/** One live row per finished day of the 28-day window before `today`. */
+function recentLiveRows(today: string, revenue: string) {
+  return liveRowsFrom(addDaysToDateString(today, -28), 28, revenue);
 }
 
 function registerAdminDashboardTests() {
@@ -54,8 +57,8 @@ function registerAdminDashboardTests() {
   let mockLocale: "es" | "en" = "es";
   let mockTodaySales: { createdAt: Date; id: string; total: string }[] = [];
   let mockPeriodTotals: MockPeriodTotals;
-  let mockRecentLiveRows: { liveDate: string; liveRevenue: string }[] = [];
-  let mockRecentHistoricalRows: {
+  let mockFinishedLiveRows: { liveDate: string; liveRevenue: string }[] = [];
+  let mockFinishedHistoricalRows: {
     historicalAmount: string | null;
     historicalDate: string;
   }[] = [];
@@ -63,12 +66,12 @@ function registerAdminDashboardTests() {
 
   const capturedPeriodQueries: { selection: Record<string, unknown>; condition: SQL }[] =
     [];
-  const capturedRecentPaceConditions: SQL[] = [];
+  const capturedFinishedDaysConditions: SQL[] = [];
 
   const selectMock = mock((selection: Record<string, unknown>) => {
     let queryCondition: SQL | null = null;
     const isPeriodQuery = "quincenaRevenue" in selection;
-    const isRecentPaceQuery =
+    const isFinishedDaysQuery =
       "liveRevenue" in selection || "historicalAmount" in selection;
 
     const builder = {
@@ -95,8 +98,8 @@ function registerAdminDashboardTests() {
         if (isPeriodQuery) {
           capturedPeriodQueries.push({ selection, condition });
         }
-        if (isRecentPaceQuery) {
-          capturedRecentPaceConditions.push(condition);
+        if (isFinishedDaysQuery) {
+          capturedFinishedDaysConditions.push(condition);
         }
         return builder;
       },
@@ -109,9 +112,9 @@ function registerAdminDashboardTests() {
         if (isPeriodQuery) {
           rows = [mockPeriodTotals];
         } else if ("liveRevenue" in selection) {
-          rows = mockRecentLiveRows;
+          rows = mockFinishedLiveRows;
         } else if ("historicalAmount" in selection) {
-          rows = mockRecentHistoricalRows;
+          rows = mockFinishedHistoricalRows;
         } else if ("historyStartDate" in selection) {
           rows = [{ historyStartDate: mockHistoryStartDate }];
         } else if ("revenue" in selection) {
@@ -159,22 +162,20 @@ function registerAdminDashboardTests() {
     mockTodaySales = todayRevenue
       ? [{ createdAt: new Date(`${today}T16:00:00Z`), id: "sale-1", total: todayRevenue }]
       : [];
-    mockRecentLiveRows = recentLiveRows(today, "800.00");
+    mockFinishedLiveRows = recentLiveRows(today, "800.00");
   }
 
   describe("getAdminDashboardData quincena metrics", () => {
     beforeEach(() => {
       capturedPeriodQueries.length = 0;
-      capturedRecentPaceConditions.length = 0;
+      capturedFinishedDaysConditions.length = 0;
       selectMock.mockClear();
       mockLocale = "es";
       setToday("2026-11-20", "300.00");
-      mockRecentHistoricalRows = [];
+      mockFinishedHistoricalRows = [];
       mockHistoryStartDate = "2025-01-01";
-      // 19 finished days at $800 plus $300 today; 4 finished quincena days.
+      // Live sales: $800 on each of the 28 finished days, $300 so far today.
       mockPeriodTotals = {
-        finishedMonthRevenue: "15200.00",
-        finishedQuincenaRevenue: "3200.00",
         monthRevenue: "15500.00",
         quincenaRevenue: "3500.00",
       };
@@ -189,20 +190,11 @@ function registerAdminDashboardTests() {
       const filterSql = dialect.sqlToQuery(
         capturedPeriodQueries[0].selection.quincenaRevenue as SQL
       );
-      const finishedMonthSql = dialect.sqlToQuery(
-        capturedPeriodQueries[0].selection.finishedMonthRevenue as SQL
-      );
-      const finishedQuincenaSql = dialect.sqlToQuery(
-        capturedPeriodQueries[0].selection.finishedQuincenaRevenue as SQL
-      );
 
       expect(whereSql.params).toContain("2026-11-01");
       expect(whereSql.params).toContain("2026-11-20");
       expect(filterSql.sql).toContain("FILTER (WHERE");
       expect(filterSql.params).toContain("2026-11-16");
-      expect(finishedMonthSql.sql).toContain("<");
-      expect(finishedMonthSql.params).toEqual(["2026-11-20"]);
-      expect(finishedQuincenaSql.params).toEqual(["2026-11-16", "2026-11-20"]);
 
       expect(data.monthDaysElapsed).toBe(20);
       expect(data.monthDaysTotal).toBe(30);
@@ -221,8 +213,6 @@ function registerAdminDashboardTests() {
     test("scopes first quincena on day 7 to days 1–7 with 15 total days", async () => {
       setToday("2026-11-07", "300.00");
       mockPeriodTotals = {
-        finishedMonthRevenue: "4800.00",
-        finishedQuincenaRevenue: "4800.00",
         monthRevenue: "5100.00",
         quincenaRevenue: "5100.00",
       };
@@ -245,8 +235,6 @@ function registerAdminDashboardTests() {
     test("projects day 1 of a month from the 28 finished days before it", async () => {
       setToday("2026-12-01", "150.00");
       mockPeriodTotals = {
-        finishedMonthRevenue: null,
-        finishedQuincenaRevenue: null,
         monthRevenue: "150.00",
         quincenaRevenue: "150.00",
       };
@@ -254,8 +242,8 @@ function registerAdminDashboardTests() {
       const data = await runQuery();
       const dialect = new PgDialect();
 
-      expect(capturedRecentPaceConditions).toHaveLength(2);
-      for (const condition of capturedRecentPaceConditions) {
+      expect(capturedFinishedDaysConditions).toHaveLength(2);
+      for (const condition of capturedFinishedDaysConditions) {
         expect(dialect.sqlToQuery(condition).params).toEqual([
           "2026-11-03",
           "2026-11-30",
@@ -271,8 +259,8 @@ function registerAdminDashboardTests() {
 
     test("fills the recent pace from imported days and skips blank imported rows", async () => {
       setToday("2026-12-01", null);
-      mockRecentLiveRows = recentLiveRows("2026-12-01", "1000.00").slice(14);
-      mockRecentHistoricalRows = [
+      mockFinishedLiveRows = recentLiveRows("2026-12-01", "1000.00").slice(14);
+      mockFinishedHistoricalRows = [
         ...recentLiveRows("2026-12-01", "400.00").slice(0, 7),
         ...recentLiveRows("2026-12-01", "").slice(7, 14),
       ].map((row) => ({
@@ -280,8 +268,6 @@ function registerAdminDashboardTests() {
         historicalDate: row.liveDate,
       }));
       mockPeriodTotals = {
-        finishedMonthRevenue: null,
-        finishedQuincenaRevenue: null,
         monthRevenue: null,
         quincenaRevenue: null,
       };
@@ -293,12 +279,52 @@ function registerAdminDashboardTests() {
       expect(data.revenueQuincenaProjected).toBe(12000);
     });
 
+    test("counts imported days inside the current period in both paces", async () => {
+      setToday("2026-12-08", null);
+      mockFinishedLiveRows = [];
+      // Nov 10 – Dec 7 imported at $800/day, no live sales yet this month.
+      mockFinishedHistoricalRows = recentLiveRows("2026-12-08", "800.00").map((row) => ({
+        historicalAmount: row.liveRevenue,
+        historicalDate: row.liveDate,
+      }));
+      mockPeriodTotals = { monthRevenue: null, quincenaRevenue: null };
+
+      const data = await runQuery();
+
+      // $5,600 imported for Dec 1–7 + $800 for today + 23 days × $800.
+      expect(data.revenueMonthProjected).toBe(24800);
+      // $5,600 imported for Dec 1–7 + $800 for today + 7 days × $800.
+      expect(data.revenueQuincenaProjected).toBe(12000);
+      // "Acumulado" stays live-only.
+      expect(data.revenueMonthToDate).toBe(0);
+    });
+
+    test("reads finished days from the month start when it is older than 28 days", async () => {
+      setToday("2026-12-31", null);
+      mockFinishedLiveRows = liveRowsFrom("2026-12-01", 30, "800.00");
+      mockPeriodTotals = { monthRevenue: "24000.00", quincenaRevenue: "12000.00" };
+
+      const data = await runQuery();
+      const dialect = new PgDialect();
+
+      expect(capturedFinishedDaysConditions).toHaveLength(2);
+      for (const condition of capturedFinishedDaysConditions) {
+        expect(dialect.sqlToQuery(condition).params).toEqual([
+          "2026-12-01",
+          "2026-12-30",
+        ]);
+      }
+
+      // Dec 1–30 at $800 + $800 for today.
+      expect(data.revenueMonthProjected).toBe(24800);
+      // Dec 16–30 at $800 + $800 for today.
+      expect(data.revenueQuincenaProjected).toBe(12800);
+    });
+
     test("handles empty quincena sales gracefully with $0 totals and English labels", async () => {
       mockLocale = "en";
       setToday("2026-02-16", null);
       mockPeriodTotals = {
-        finishedMonthRevenue: "8000.00",
-        finishedQuincenaRevenue: null,
         monthRevenue: "8000.00",
         quincenaRevenue: null,
       };
@@ -315,11 +341,9 @@ function registerAdminDashboardTests() {
 
     test("returns no projection for a new store on its first day", async () => {
       setToday("2026-11-20", "300.00");
-      mockRecentLiveRows = [];
+      mockFinishedLiveRows = [];
       mockHistoryStartDate = "2026-11-20";
       mockPeriodTotals = {
-        finishedMonthRevenue: null,
-        finishedQuincenaRevenue: null,
         monthRevenue: "300.00",
         quincenaRevenue: "300.00",
       };
@@ -356,6 +380,6 @@ if (process.env[ISOLATED_TEST_ENV] === "1") {
       throw new Error(`Isolated admin dashboard query tests failed:\n${output}`);
     }
 
-    expect(output).toMatch(/\b6 pass\b/);
+    expect(output).toMatch(/\b8 pass\b/);
   });
 }

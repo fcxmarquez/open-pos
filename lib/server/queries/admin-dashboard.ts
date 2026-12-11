@@ -12,10 +12,11 @@ import {
 import type { Locale } from "@/lib/i18n/config";
 import { getDateFnsLocale } from "@/lib/i18n/date-locale";
 import {
-  getFinishedPeriodDays,
+  type DailyRevenueHistory,
   getRecentDailyPace,
   getRecentPaceWindow,
   projectPeriodRevenue,
+  summarizeFinishedDays,
 } from "@/lib/sales-projection";
 import { getOpenSession } from "@/lib/server/queries/sessions";
 import {
@@ -89,6 +90,11 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     quincenaStartDate,
   } = getQuincenaProgress(today);
   const recentPaceWindow = getRecentPaceWindow(today);
+  // Finished days needed by the recent pace and by the current month. On days
+  // 29–31 the month starts before the 28-day window.
+  const finishedDaysStartDate =
+    monthStart < recentPaceWindow.startDate ? monthStart : recentPaceWindow.startDate;
+  const finishedDaysEndDate = recentPaceWindow.endDate;
 
   const [
     openSession,
@@ -96,8 +102,8 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     todaySalesRows,
     lastWeekSalesRows,
     periodSalesRows,
-    recentLiveRows,
-    recentHistoricalRows,
+    finishedLiveRows,
+    finishedHistoricalRows,
     historyStartRows,
   ] = await Promise.all([
     getOpenSession(),
@@ -132,12 +138,6 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
         quincenaRevenue: sql<
           string | null
         >`SUM(${sales.total}) FILTER (WHERE ${salesSessions.sessionDate} >= ${quincenaStartDate})`,
-        finishedMonthRevenue: sql<
-          string | null
-        >`SUM(${sales.total}) FILTER (WHERE ${salesSessions.sessionDate} < ${today})`,
-        finishedQuincenaRevenue: sql<
-          string | null
-        >`SUM(${sales.total}) FILTER (WHERE ${salesSessions.sessionDate} >= ${quincenaStartDate} AND ${salesSessions.sessionDate} < ${today})`,
       })
       .from(sales)
       .innerJoin(salesSessions, eq(sales.sessionId, salesSessions.id))
@@ -147,8 +147,8 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
           lte(salesSessions.sessionDate, today)
         )
       ),
-    // Recent pace: live sales per session date over the 28 finished days.
-    // Sessions without sales still count as a live $0 day.
+    // Finished days: live sales per session date, for the recent pace and the
+    // current period. Sessions without sales still count as a live $0 day.
     db
       .select({
         liveDate: salesSessions.sessionDate,
@@ -158,12 +158,12 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
       .leftJoin(sales, eq(sales.sessionId, salesSessions.id))
       .where(
         and(
-          gte(salesSessions.sessionDate, recentPaceWindow.startDate),
-          lte(salesSessions.sessionDate, recentPaceWindow.endDate)
+          gte(salesSessions.sessionDate, finishedDaysStartDate),
+          lte(salesSessions.sessionDate, finishedDaysEndDate)
         )
       )
       .groupBy(salesSessions.sessionDate),
-    // Imported notebook days fill the window where there is no live data.
+    // Imported notebook days fill the finished days that have no live data.
     db
       .select({
         historicalAmount: historicalDailySales.amountMxn,
@@ -172,8 +172,8 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
       .from(historicalDailySales)
       .where(
         and(
-          gte(historicalDailySales.businessDate, recentPaceWindow.startDate),
-          lte(historicalDailySales.businessDate, recentPaceWindow.endDate)
+          gte(historicalDailySales.businessDate, finishedDaysStartDate),
+          lte(historicalDailySales.businessDate, finishedDaysEndDate)
         )
       ),
     // First day the store has any data, so a new store's pace only uses the
@@ -254,41 +254,42 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
   const revenueMonthToDate = Number(periodSalesRows[0]?.monthRevenue ?? 0);
   const { monthDaysElapsed, monthDaysTotal } = getMonthProgress(today);
   const revenueQuincenaToDate = Number(periodSalesRows[0]?.quincenaRevenue ?? 0);
-  const historyStartDate = historyStartRows[0]?.historyStartDate ?? null;
-  const baselineDailyRate = getRecentDailyPace({
-    historicalRows: recentHistoricalRows.map((row) => ({
+  const finishedDays: DailyRevenueHistory = {
+    historicalRows: finishedHistoricalRows.map((row) => ({
       date: row.historicalDate,
       revenue: row.historicalAmount === null ? null : Number(row.historicalAmount),
     })),
-    historyStartDate,
-    liveRows: recentLiveRows.map((row) => ({
+    historyStartDate: historyStartRows[0]?.historyStartDate ?? null,
+    liveRows: finishedLiveRows.map((row) => ({
       date: row.liveDate,
       revenue: Number(row.liveRevenue),
     })),
     today,
-  });
-  const revenueMonthProjected = projectPeriodRevenue({
-    baselineDailyRate,
-    daysAfterToday: monthDaysTotal - monthDaysElapsed,
-    finishedPeriodDays: getFinishedPeriodDays({
-      historyStartDate,
-      periodStartDate: monthStart,
-      today,
-    }),
-    finishedPeriodRevenue: Number(periodSalesRows[0]?.finishedMonthRevenue ?? 0),
-    todayRevenue: revenueToday,
-  });
-  const revenueQuincenaProjected = projectPeriodRevenue({
-    baselineDailyRate,
-    daysAfterToday: quincenaDaysTotal - quincenaDaysElapsed,
-    finishedPeriodDays: getFinishedPeriodDays({
-      historyStartDate,
-      periodStartDate: quincenaStartDate,
-      today,
-    }),
-    finishedPeriodRevenue: Number(periodSalesRows[0]?.finishedQuincenaRevenue ?? 0),
-    todayRevenue: revenueToday,
-  });
+  };
+  const baselineDailyRate = getRecentDailyPace(finishedDays);
+  const projectPeriod = (periodStartDate: string, daysAfterToday: number) => {
+    const finishedPeriod = summarizeFinishedDays({
+      ...finishedDays,
+      startDate: periodStartDate,
+    });
+
+    return projectPeriodRevenue({
+      baselineDailyRate,
+      daysAfterToday,
+      finishedPeriodDays: finishedPeriod.knownDays,
+      finishedPeriodRevenue: finishedPeriod.knownRevenue,
+      todayRevenue: revenueToday,
+      unknownFinishedDays: finishedPeriod.unknownDays,
+    });
+  };
+  const revenueMonthProjected = projectPeriod(
+    monthStart,
+    monthDaysTotal - monthDaysElapsed
+  );
+  const revenueQuincenaProjected = projectPeriod(
+    quincenaStartDate,
+    quincenaDaysTotal - quincenaDaysElapsed
+  );
   const quincenaDateRange = formatQuincenaDateRange(
     quincenaStartDate,
     quincenaEndDate,
