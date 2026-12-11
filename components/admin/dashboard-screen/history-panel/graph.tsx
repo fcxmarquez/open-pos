@@ -221,6 +221,7 @@ export function HistoryGraph({
               width={64}
             />
             <Line
+              activeDot={false}
               dataKey="revenue"
               dot={false}
               isAnimationActive={false}
