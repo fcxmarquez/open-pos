@@ -231,6 +231,10 @@ export function AdminDashboardScreen() {
             />
             <HistoryPanel
               isSalesPeriodHydrated={isSalesPeriodHydrated}
+              monthProjection={{
+                monthKey: data.currentMonthKey,
+                revenue: data.revenueMonthProjected,
+              }}
               salesPeriod={salesPeriod}
             />
           </div>

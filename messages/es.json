@@ -444,7 +444,12 @@
       "loadPeriodErrorTitle": "No se pudo cargar este periodo",
       "loadPeriodErrorDescription": "Intenta actualizar la vista o cambiar de periodo.",
       "noDataTitle": "No hay cortes en este periodo",
-      "noDataDescription": "Intenta seleccionar otro periodo o navega a un rango anterior."
+      "noDataDescription": "Intenta seleccionar otro periodo o navega a un rango anterior.",
+      "closed": "Cerrado",
+      "projection": "Proyección",
+      "monthProjection": "Proyección del mes",
+      "inProgress": "{period} · en curso",
+      "projectionApprox": "≈{value}"
     },
     "comparison": {
       "vsWeekday": "vs {weekday}"

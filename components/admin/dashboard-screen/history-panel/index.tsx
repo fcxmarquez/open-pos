@@ -24,8 +24,10 @@ import {
 import {
   CORTE_HISTORY_RANGE_ARIA_KEYS,
   CORTE_HISTORY_RANGE_LABEL_KEYS,
+  type CorteHistoryMonthProjection,
   type CorteHistoryRange,
   type CorteHistoryView,
+  getCorteHistoryProjection,
   getVisibleCorteHistoryRanges,
   isCorteHistoryRange,
   resolveCorteHistoryRange,
@@ -90,11 +92,14 @@ function ChartViewButton({
 
 interface HistoryPanelProps {
   isSalesPeriodHydrated?: boolean;
+  /** The sales card's month projection, drawn on the current month in 6M and 1A. */
+  monthProjection?: CorteHistoryMonthProjection | null;
   salesPeriod?: SalesCardPeriod;
 }
 
 export function HistoryPanel({
   isSalesPeriodHydrated = true,
+  monthProjection = null,
   salesPeriod = "month",
 }: HistoryPanelProps) {
   const t = useTranslations();
@@ -166,6 +171,7 @@ export function HistoryPanel({
   );
 
   const history = historyQuery.data;
+  const projection = history ? getCorteHistoryProjection(history, monthProjection) : null;
   const canMoveForward = activeOffset > 0;
 
   function moveToPreviousRange() {
@@ -327,7 +333,11 @@ export function HistoryPanel({
                 minHeight="min-h-[300px]"
               />
             ) : (
-              <HistoryGraph buckets={history.buckets} view={historyView} />
+              <HistoryGraph
+                buckets={history.buckets}
+                projection={projection}
+                view={historyView}
+              />
             )}
           </div>
         </div>

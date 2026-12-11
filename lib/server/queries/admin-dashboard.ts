@@ -29,6 +29,8 @@ import {
 
 export interface AdminDashboardData {
   comparisonLabel: string;
+  /** `YYYY-MM` of the store's current month, the month `revenueMonthProjected` covers. */
+  currentMonthKey: string;
   generatedAt: string;
   hasOpenSession: boolean;
   latestTransactions: {
@@ -325,6 +327,7 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     comparisonLabel: t("admin.comparison.vsWeekday", {
       weekday: formatPastWeekday(lastWeekDate, locale),
     }),
+    currentMonthKey: today.slice(0, 7),
     generatedAt: new Date().toISOString(),
     hasOpenSession: Boolean(openSession),
     latestTransactions,

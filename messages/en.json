@@ -444,7 +444,12 @@
       "loadPeriodErrorTitle": "Could not load this period",
       "loadPeriodErrorDescription": "Try refreshing the view or changing the period.",
       "noDataTitle": "No closings in this period",
-      "noDataDescription": "Try selecting another period or navigate to an earlier range."
+      "noDataDescription": "Try selecting another period or navigate to an earlier range.",
+      "closed": "Closed",
+      "projection": "Projection",
+      "monthProjection": "Month projection",
+      "inProgress": "{period} · in progress",
+      "projectionApprox": "≈{value}"
     },
     "comparison": {
       "vsWeekday": "vs {weekday}"
