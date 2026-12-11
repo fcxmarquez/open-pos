@@ -69,7 +69,7 @@
     "embla-carousel-react": "^8.5.1",
     "input-otp": "^1.4.1",
     "langchain": "^1.6.4",
-    "lucide-react": "^0.544.0",
+    "lucide-react": "^1.89.0",
     "next": "^16.5.1",
     "next-auth": "^5.0.0-beta.32",
     "next-intl": "^4.13.2",
