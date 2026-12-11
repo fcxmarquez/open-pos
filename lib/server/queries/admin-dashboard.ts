@@ -2,9 +2,22 @@ import { format, subDays } from "date-fns";
 import { and, desc, eq, gte, inArray, lt, lte, sql, sum } from "drizzle-orm";
 import { getLocale, getTranslations } from "next-intl/server";
 import { db } from "@/db";
-import { products, saleItems, sales, salesSessions } from "@/db/schema";
+import {
+  historicalDailySales,
+  products,
+  saleItems,
+  sales,
+  salesSessions,
+} from "@/db/schema";
 import type { Locale } from "@/lib/i18n/config";
 import { getDateFnsLocale } from "@/lib/i18n/date-locale";
+import {
+  type DailyRevenueHistory,
+  getRecentDailyPace,
+  getRecentPaceWindow,
+  projectPeriodRevenue,
+  summarizeFinishedDays,
+} from "@/lib/sales-projection";
 import { getOpenSession } from "@/lib/server/queries/sessions";
 import {
   formatQuincenaDateRange,
@@ -31,9 +44,11 @@ export interface AdminDashboardData {
   quincenaDaysElapsed: number;
   quincenaDaysTotal: number;
   quincenaPeriodLabel: string;
-  revenueMonthProjected: number;
+  /** `null` when there is no history and no finished day to project from. */
+  revenueMonthProjected: number | null;
   revenueMonthToDate: number;
-  revenueQuincenaProjected: number;
+  /** `null` when there is no history and no finished day to project from. */
+  revenueQuincenaProjected: number | null;
   revenueQuincenaToDate: number;
   revenueToday: number;
   revenueVsLastWeek: number | null;
@@ -74,6 +89,12 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     quincenaNumber,
     quincenaStartDate,
   } = getQuincenaProgress(today);
+  const recentPaceWindow = getRecentPaceWindow(today);
+  // Finished days needed by the recent pace and by the current month. On days
+  // 29–31 the month starts before the 28-day window.
+  const finishedDaysStartDate =
+    monthStart < recentPaceWindow.startDate ? monthStart : recentPaceWindow.startDate;
+  const finishedDaysEndDate = recentPaceWindow.endDate;
 
   const [
     openSession,
@@ -81,6 +102,9 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     todaySalesRows,
     lastWeekSalesRows,
     periodSalesRows,
+    finishedLiveRows,
+    finishedHistoricalRows,
+    historyStartRows,
   ] = await Promise.all([
     getOpenSession(),
     db
@@ -123,6 +147,44 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
           lte(salesSessions.sessionDate, today)
         )
       ),
+    // Finished days: live sales per session date, for the recent pace and the
+    // current period. Sessions without sales still count as a live $0 day.
+    db
+      .select({
+        liveDate: salesSessions.sessionDate,
+        liveRevenue: sql<string>`COALESCE(SUM(${sales.total}), 0)`,
+      })
+      .from(salesSessions)
+      .leftJoin(sales, eq(sales.sessionId, salesSessions.id))
+      .where(
+        and(
+          gte(salesSessions.sessionDate, finishedDaysStartDate),
+          lte(salesSessions.sessionDate, finishedDaysEndDate)
+        )
+      )
+      .groupBy(salesSessions.sessionDate),
+    // Imported notebook days fill the finished days that have no live data.
+    db
+      .select({
+        historicalAmount: historicalDailySales.amountMxn,
+        historicalDate: historicalDailySales.businessDate,
+      })
+      .from(historicalDailySales)
+      .where(
+        and(
+          gte(historicalDailySales.businessDate, finishedDaysStartDate),
+          lte(historicalDailySales.businessDate, finishedDaysEndDate)
+        )
+      ),
+    // First day the store has any data, so a new store's pace only uses the
+    // days that exist.
+    db
+      .select({
+        historyStartDate: sql<
+          string | null
+        >`to_char(LEAST(MIN(${salesSessions.sessionDate}), (SELECT MIN(${historicalDailySales.businessDate}) FROM ${historicalDailySales})), 'YYYY-MM-DD')`,
+      })
+      .from(salesSessions),
   ]);
 
   const todaySaleIds = todaySalesRows.map((sale) => sale.id);
@@ -191,13 +253,43 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
   const lastWeekRevenue = Number(lastWeekSalesRows[0]?.revenue ?? 0);
   const revenueMonthToDate = Number(periodSalesRows[0]?.monthRevenue ?? 0);
   const { monthDaysElapsed, monthDaysTotal } = getMonthProgress(today);
-  const revenueMonthProjected =
-    monthDaysElapsed > 0 ? (revenueMonthToDate / monthDaysElapsed) * monthDaysTotal : 0;
   const revenueQuincenaToDate = Number(periodSalesRows[0]?.quincenaRevenue ?? 0);
-  const revenueQuincenaProjected =
-    quincenaDaysElapsed > 0
-      ? (revenueQuincenaToDate / quincenaDaysElapsed) * quincenaDaysTotal
-      : 0;
+  const finishedDays: DailyRevenueHistory = {
+    historicalRows: finishedHistoricalRows.map((row) => ({
+      date: row.historicalDate,
+      revenue: row.historicalAmount === null ? null : Number(row.historicalAmount),
+    })),
+    historyStartDate: historyStartRows[0]?.historyStartDate ?? null,
+    liveRows: finishedLiveRows.map((row) => ({
+      date: row.liveDate,
+      revenue: Number(row.liveRevenue),
+    })),
+    today,
+  };
+  const baselineDailyRate = getRecentDailyPace(finishedDays);
+  const projectPeriod = (periodStartDate: string, daysAfterToday: number) => {
+    const finishedPeriod = summarizeFinishedDays({
+      ...finishedDays,
+      startDate: periodStartDate,
+    });
+
+    return projectPeriodRevenue({
+      baselineDailyRate,
+      daysAfterToday,
+      finishedPeriodDays: finishedPeriod.knownDays,
+      finishedPeriodRevenue: finishedPeriod.knownRevenue,
+      todayRevenue: revenueToday,
+      unknownFinishedDays: finishedPeriod.unknownDays,
+    });
+  };
+  const revenueMonthProjected = projectPeriod(
+    monthStart,
+    monthDaysTotal - monthDaysElapsed
+  );
+  const revenueQuincenaProjected = projectPeriod(
+    quincenaStartDate,
+    quincenaDaysTotal - quincenaDaysElapsed
+  );
   const quincenaDateRange = formatQuincenaDateRange(
     quincenaStartDate,
     quincenaEndDate,
