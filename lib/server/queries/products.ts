@@ -10,12 +10,25 @@ import {
   isNull,
   ne,
   or,
+  type SQL,
   sql,
 } from "drizzle-orm";
 import { db } from "@/db";
 import { products, saleItems } from "@/db/schema";
 import { PLU_CODE_REGEX, PRODUCTS_PAGE_SIZE } from "@/lib/constants/products";
 import type { Category } from "@/lib/store";
+
+// biome-ignore lint/security/noSecrets: a list of letters, not a secret
+const ACCENTED_LOWERCASE = "áàâäãåéèêëíìîïóòôöõúùûüñçýÿ";
+const ACCENTED_LETTERS = ACCENTED_LOWERCASE + ACCENTED_LOWERCASE.toUpperCase();
+// translate() maps by position, so this must stay one letter per accented letter.
+const PLAIN_LETTERS = stripAccents(ACCENTED_LETTERS);
+
+// Search words that also match a longer phrase in the name (without accents).
+const SEARCH_ABBREVIATIONS = new Map([
+  ["t/c", "tamano carta"],
+  ["t/o", "tamano oficio"],
+]);
 
 function normalizePaginationValue(
   value: number | undefined,
@@ -40,6 +53,38 @@ function buildContainsPattern(rawValue: string): string {
   return `%${escapedValue}%`;
 }
 
+function stripAccents(value: string): string {
+  return value.normalize("NFD").replace(/\p{M}/gu, "");
+}
+
+/**
+ * Matches products whose name contains every word of the search, in any order
+ * and ignoring case and accents, or whose barcode or PLU code contains the
+ * whole search as typed. Returns undefined for a blank search.
+ */
+function buildSearchCondition(search: string): SQL | undefined {
+  const words = stripAccents(search).split(/\s+/).filter(Boolean);
+  if (words.length === 0) {
+    return undefined;
+  }
+
+  const plainName = sql`translate(${products.name}, ${ACCENTED_LETTERS}, ${PLAIN_LETTERS})`;
+  const wordConditions = words.map((word) => {
+    const phrase = SEARCH_ABBREVIATIONS.get(word.toLowerCase());
+    return or(
+      ilike(plainName, buildContainsPattern(word)),
+      phrase ? ilike(plainName, buildContainsPattern(phrase)) : undefined
+    );
+  });
+
+  const term = buildContainsPattern(search);
+  return or(
+    and(...wordConditions),
+    ilike(products.barcode, term),
+    ilike(products.pluCode, term)
+  );
+}
+
 export async function getProducts(opts?: {
   search?: string;
   category?: string;
@@ -58,18 +103,11 @@ export async function getProducts(opts?: {
   }
 
   if (opts?.search) {
-    if (PLU_CODE_REGEX.test(opts.search)) {
-      conditions.push(eq(products.pluCode, opts.search));
-    } else {
-      const term = buildContainsPattern(opts.search);
-      conditions.push(
-        or(
-          ilike(products.name, term),
-          ilike(products.barcode, term),
-          ilike(products.pluCode, term)
-        )!
-      );
-    }
+    conditions.push(
+      PLU_CODE_REGEX.test(opts.search)
+        ? eq(products.pluCode, opts.search)
+        : buildSearchCondition(opts.search)
+    );
   }
 
   if (opts?.category) {
@@ -128,27 +166,26 @@ export async function getProductByPluCode(pluCode: string) {
 }
 
 export async function searchProducts(query: string, limit?: number) {
-  const term = buildContainsPattern(query);
+  const searchCondition = buildSearchCondition(query);
+  if (!searchCondition) {
+    return [];
+  }
 
   // Leading-wildcard ILIKE cannot use the btree indexes, so short queries
   // match most of the catalog. Measured on the development branch: "co"
-  // returns 2,629 active products (~39KB of tuples) in ~3ms of SQL, then the
+  // returns 2,636 active products (~39KB of tuples) in ~30ms of SQL, then the
   // POS typeahead renders every row. Pass a limit to keep that response to
-  // the first N names. Omit it when a caller needs the full match set.
+  // the N most recently sold matches, so the cap drops products that don't
+  // sell. Omit it when a caller needs the full match set.
   const statement = db
     .select()
     .from(products)
-    .where(
-      and(
-        eq(products.isActive, true),
-        or(
-          ilike(products.name, term),
-          ilike(products.barcode, term),
-          ilike(products.pluCode, term)
-        )
-      )
-    )
-    .orderBy(asc(products.name), asc(products.id));
+    .where(and(eq(products.isActive, true), searchCondition))
+    .orderBy(
+      sql`${products.lastSoldAt} desc nulls last`,
+      asc(products.name),
+      asc(products.id)
+    );
 
   if (limit === undefined || !Number.isFinite(limit) || limit < 1) {
     return statement;
