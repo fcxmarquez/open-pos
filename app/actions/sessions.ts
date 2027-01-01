@@ -7,6 +7,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { salesSessions } from "@/db/schema";
 import type { ValidationTranslator } from "@/lib/i18n/server-translators";
+import { requireActionAccess } from "@/lib/server/action-access";
 import { type ActionResult, formatZodError } from "@/lib/types";
 
 function createCloseSessionSchema(t: ValidationTranslator) {
@@ -29,6 +30,7 @@ interface CloseSessionResult {
 export async function closeSession(
   input: z.input<ReturnType<typeof createCloseSessionSchema>>
 ): Promise<ActionResult<CloseSessionResult>> {
+  await requireActionAccess("pos");
   const t = await getTranslations("validation");
   const tErrors = await getTranslations("errors");
   const closeSessionSchema = createCloseSessionSchema(t);

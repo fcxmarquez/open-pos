@@ -12,6 +12,7 @@ import type {
   ValidationTranslator,
 } from "@/lib/i18n/server-translators";
 import { CATEGORY_OPTIONS } from "@/lib/pos-form-schemas";
+import { requireActionAccess } from "@/lib/server/action-access";
 import {
   barcodeExists,
   bulkDeleteProducts as bulkDeleteProductsQuery,
@@ -153,6 +154,7 @@ function revalidateProducts() {
 export async function createProduct(
   input: z.input<ReturnType<typeof createCreateProductSchema>>
 ): Promise<ProductActionResult<Product>> {
+  await requireActionAccess("pos");
   const t = await getTranslations("validation");
   const tErrors = await getTranslations("errors");
   const createProductSchema = createCreateProductSchema(t);
@@ -236,6 +238,7 @@ export async function createProduct(
 export async function updateProduct(
   input: z.input<ReturnType<typeof createUpdateProductSchema>>
 ): Promise<ProductActionResult<Product>> {
+  await requireActionAccess("pos");
   const t = await getTranslations("validation");
   const tErrors = await getTranslations("errors");
   const updateProductSchema = createUpdateProductSchema(t);
@@ -364,6 +367,7 @@ export async function updateProduct(
 export async function deleteProduct(
   input: z.input<ReturnType<typeof createDeleteProductSchema>>
 ): Promise<ActionResult> {
+  await requireActionAccess("pos");
   const t = await getTranslations("validation");
   const tErrors = await getTranslations("errors");
   const deleteProductSchema = createDeleteProductSchema(t);
@@ -411,6 +415,7 @@ export async function deleteProduct(
 export async function bulkUpdateProducts(
   input: z.input<ReturnType<typeof createBulkUpdateProductsSchema>>
 ): Promise<ActionResult<{ updatedCount: number }>> {
+  await requireActionAccess("pos");
   const t = await getTranslations("validation");
   const tErrors = await getTranslations("errors");
   const bulkUpdateProductsSchema = createBulkUpdateProductsSchema(t);
@@ -450,6 +455,7 @@ export async function bulkUpdateProducts(
 export async function bulkDeleteProducts(
   input: z.input<ReturnType<typeof createBulkDeleteProductsSchema>>
 ): Promise<ActionResult<{ deletedCount: number }>> {
+  await requireActionAccess("pos");
   const t = await getTranslations("validation");
   const tErrors = await getTranslations("errors");
   const bulkDeleteProductsSchema = createBulkDeleteProductsSchema(t);

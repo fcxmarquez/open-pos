@@ -12,6 +12,7 @@ import {
   parseDiscountPercentInput,
 } from "@/lib/discount";
 import type { ValidationTranslator } from "@/lib/i18n/server-translators";
+import { requireActionAccess } from "@/lib/server/action-access";
 import { type ActionResult, formatZodError } from "@/lib/types";
 import { getTodayDateString } from "@/lib/utils";
 
@@ -112,6 +113,7 @@ async function getOrCreateOpenSession(tx: DbTransaction): Promise<string> {
 export async function completeSale(
   input: z.input<ReturnType<typeof createCompleteSaleSchema>>
 ): Promise<ActionResult<CompleteSaleResult>> {
+  await requireActionAccess("pos");
   const t = await getTranslations("validation");
   const tErrors = await getTranslations("errors");
   const completeSaleSchema = createCompleteSaleSchema(t);
